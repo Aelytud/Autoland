@@ -13,7 +13,7 @@ use eos_auth::{AuthError, AuthUser, AuthenticatedUser, Principal};
 use eos_authentik::{AuthentikError, MergedCatalog, PortalApp, PortalGroup, merge_portal_catalog};
 use eos_config::{AuthMode, ClockFormat, DensityMode, KetoWidgetMode};
 use eos_health::{ProbeTarget, TargetHealth};
-use futures::stream::{self, Stream};
+use futures::stream;
 use metrics::counter;
 use serde::{Deserialize, Serialize};
 use tokio_stream::StreamExt as _;
@@ -23,6 +23,7 @@ use crate::keto::KetoWidgetResponse;
 use crate::state::AppState;
 
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
+const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering");
 
 /// Structured API error mapped cleanly to HTTP responses.
 #[derive(Debug)]
@@ -322,7 +323,7 @@ pub async fn get_status(
 pub async fn sse_status_events(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+) -> Result<Response, ApiError> {
     let merged = resolve_user_catalog(&state, &user, false).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
     let cfg = state.config_store.current();
@@ -352,11 +353,16 @@ pub async fn sse_status_events(
 
     let stream = stream::once(async move { Ok::<Event, Infallible>(initial_event) }).chain(updates);
 
-    Ok(Sse::new(stream).keep_alive(
-        KeepAlive::new()
-            .interval(Duration::from_secs(15))
-            .text("keepalive"),
-    ))
+    let mut resp = Sse::new(stream)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(15))
+                .text("keepalive"),
+        )
+        .into_response();
+    resp.headers_mut()
+        .insert(X_ACCEL_BUFFERING, HeaderValue::from_static("no"));
+    Ok(resp)
 }
 
 /// `GET /api/v1/widgets/keto` – Optional bridge to active Keto Workspaces for the signed-in user.

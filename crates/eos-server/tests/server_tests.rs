@@ -265,21 +265,20 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
             .any(|a| a["slug"] == "admin-app")
     );
 
-    // Bob SSE stream snapshot must NOT contain `admin-app`
-    let sse_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let sse_addr = sse_listener.local_addr().unwrap();
-    let sse_router = app
-        .clone()
-        .into_make_service_with_connect_info::<SocketAddr>();
-    // Instead of real socket from untrusted 127.0.0.1, test SSE handler directly via oneshot with ConnectInfo!
-    drop(sse_listener);
-    let _ = sse_router;
+    // Bob SSE stream snapshot must NOT contain `admin-app` and disables proxy buffering
     let sse_resp = app
         .clone()
         .oneshot(send_trusted_req("/api/v1/status/events", "bob", "users"))
         .await
         .unwrap();
     assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert_eq!(
+        sse_resp
+            .headers()
+            .get("x-accel-buffering")
+            .and_then(|v| v.to_str().ok()),
+        Some("no")
+    );
     use futures::StreamExt;
     let mut body_stream = sse_resp.into_body().into_data_stream();
     let first_frame = tokio::time::timeout(std::time::Duration::from_secs(2), body_stream.next())
@@ -290,7 +289,6 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     let chunk_text = String::from_utf8_lossy(&first_frame).to_string();
     assert!(chunk_text.contains("pub-bm"));
     assert!(!chunk_text.contains("admin-app"));
-    let _ = sse_addr;
 
     ak_task.abort();
     probe_task.abort();

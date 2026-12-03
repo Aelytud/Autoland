@@ -64,9 +64,7 @@ Eos/
 - [Product & Domain Concept](docs/concept.md) – Vision, scope boundaries, feature set, UX, and milestones
 - [Technical Architecture](docs/architecture.md) – System overview, Authentik API flows, stateless cookie design, SSRF-safe health prober, Keto bridge, and deployment model
 - [Implementation Plan](docs/plan.md) – Detailed work packages, dependencies, and acceptance criteria for **M0–M4**
-
-*Planned operator & reference guides (M0 / M4):*
-- `docs/local-dev.md` – Running Eos locally with `eos serve --mode dev` or local Authentik + Nuxt dev server *(planned in M0/M4)*
-- `docs/authentik-oidc-setup.md` – Configuring Authentik OAuth2/OIDC Provider with `goauthentik.io/api` *(planned in M4)*
-- `docs/authentik-proxy-setup.md` – Configuring Authentik Proxy Outpost (`trusted-proxy`) and read-only service token *(planned in M4)*
-- `docs/config-reference.md` – Complete `eos.yaml` schema and environment variable reference *(planned in M4)*
+- [Local Development Guide](docs/local-dev.md) – Running Eos locally with `eos serve --config examples/eos.dev.yaml` and the Nuxt dev server
+- [Authentik Native OIDC Setup](docs/authentik-oidc-setup.md) – Configuring Authentik OAuth2/OIDC Provider with `goauthentik.io/api` and `offline_access`
+- [Authentik Proxy Outpost Setup](docs/authentik-proxy-setup.md) – Configuring Authentik Proxy Outpost (`trusted-proxy`) and a read-only service account token
+- [Configuration Reference](docs/config-reference.md) – Complete `eos.yaml` schema ([`eos.schema.json`](docs/eos.schema.json)), environment variables, and hot-reload reference

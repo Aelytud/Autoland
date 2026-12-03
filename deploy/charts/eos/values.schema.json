@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["images", "portal", "auth", "authentik", "health", "server", "web"],
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "images": {
+      "type": "object",
+      "required": ["backend", "web"],
+      "properties": {
+        "backend": {
+          "type": "object",
+          "required": ["repository"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "web": {
+          "type": "object",
+          "required": ["repository"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "properties": {
+        "format": { "type": "string", "enum": ["json", "pretty"] },
+        "level": { "type": "string", "minLength": 1 }
+      }
+    },
+    "portal": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": { "type": "string" },
+        "defaultDensity": { "type": "string", "enum": ["grid", "compact"] },
+        "openLinksInNewTabDefault": { "type": "boolean" },
+        "authentikUserSettingsUrl": { "type": "string" },
+        "authentikAdminUrl": { "type": "string" }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["oidc", "trusted-proxy", "dev"] },
+        "adminGroups": { "type": "array", "items": { "type": "string" } },
+        "sessionCookieName": { "type": "string", "minLength": 1 },
+        "sessionTtlSecs": { "type": "integer", "minimum": 60 },
+        "tokenRefreshSkewSecs": { "type": "integer", "minimum": 0 },
+        "cookieSecure": { "type": "boolean" },
+        "cookieDomain": { "type": "string" },
+        "existingSecret": { "type": "string" },
+        "sessionSecret": { "type": "string" },
+        "oidc": {
+          "type": "object",
+          "properties": {
+            "issuerUrl": { "type": "string" },
+            "clientId": { "type": "string" },
+            "clientSecret": { "type": "string" },
+            "redirectUrl": { "type": "string" },
+            "scopes": { "type": "array", "items": { "type": "string" } },
+            "groupsClaim": { "type": "string" },
+            "postLoginRedirect": { "type": "string" },
+            "endSessionUrl": { "type": "string" }
+          }
+        },
+        "trustedProxy": {
+          "type": "object",
+          "properties": {
+            "trustedCidrs": { "type": "array", "items": { "type": "string" } },
+            "sharedSecretHeader": { "type": "string" },
+            "sharedSecretValue": { "type": "string" },
+            "usernameHeader": { "type": "string" },
+            "uidHeader": { "type": "string" },
+            "emailHeader": { "type": "string" },
+            "groupsHeader": { "type": "string" },
+            "groupsSeparator": { "type": "string" }
+          }
+        }
+      }
+    },
+    "authentik": {
+      "type": "object",
+      "properties": {
+        "internalUrl": { "type": "string" },
+        "publicUrl": { "type": "string" },
+        "apiToken": { "type": "string" },
+        "requestTimeoutMs": { "type": "integer", "minimum": 100 },
+        "catalogCacheTtlSecs": { "type": "integer", "minimum": 0 },
+        "userAccessCacheTtlSecs": { "type": "integer", "minimum": 0 },
+        "checkAccessConcurrency": { "type": "integer", "minimum": 1 },
+        "iconProxy": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "allowExternalHosts": { "type": "boolean" },
+            "allowedHosts": { "type": "array", "items": { "type": "string" } },
+            "maxSizeBytes": { "type": "integer", "minimum": 1024 },
+            "cacheTtlSecs": { "type": "integer", "minimum": 0 },
+            "maxCacheEntries": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "properties": {
+        "hiddenSlugs": { "type": "array", "items": { "type": "string" } },
+        "groupOrder": { "type": "array", "items": { "type": "string" } },
+        "groups": { "type": "object" },
+        "apps": { "type": "object" }
+      }
+    },
+    "bookmarks": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "health": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "intervalSecs": { "type": "integer", "minimum": 5 },
+        "timeoutMs": { "type": "integer", "minimum": 200 },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "degradedThresholdMs": { "type": "integer", "minimum": 1 },
+        "staleTargetTtlSecs": { "type": "integer", "minimum": 1 },
+        "followRedirects": { "type": "boolean" },
+        "expectedStatuses": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 100, "maximum": 599 }
+        },
+        "allowTlsInsecure": { "type": "boolean" },
+        "ssrf": {
+          "type": "object",
+          "properties": {
+            "blockLoopback": { "type": "boolean" },
+            "blockLinkLocal": { "type": "boolean" },
+            "blockedCidrs": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "widgets": {
+      "type": "object",
+      "properties": {
+        "greeting": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "clockFormat": { "type": "string", "enum": ["12h", "24h"] },
+            "showStatsSummary": { "type": "boolean" }
+          }
+        },
+        "keto": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "mode": { "type": "string", "enum": ["server-proxy", "browser-direct"] },
+            "baseUrl": { "type": "string" },
+            "publicUrl": { "type": "string" },
+            "timeoutMs": { "type": "integer", "minimum": 100 },
+            "trustedProxyHeaderSecretName": { "type": "string" },
+            "trustedProxyHeaderSecretValue": { "type": "string" }
+          }
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "publicUrl": { "type": "string" },
+        "corsOrigins": { "type": "array", "items": { "type": "string" } },
+        "refreshRateLimitPerMin": { "type": "integer", "minimum": 1 },
+        "iconRateLimitPerMin": { "type": "integer", "minimum": 1 },
+        "resources": { "type": "object" },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "web": {
+      "type": "object",
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 1 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "resources": { "type": "object" },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowProbeEgress": { "type": "boolean" },
+        "authentikNamespace": { "type": "string" },
+        "ketoNamespace": { "type": "string" }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "serviceMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string" },
+            "scrapeTimeout": { "type": "string" },
+            "labels": { "type": "object" }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "type": "object" },
+        "host": { "type": "string" },
+        "tls": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "gatewayApi": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "parentRefs": { "type": "array", "items": { "type": "object" } },
+        "host": { "type": "string" }
+      }
+    }
+  }
+}

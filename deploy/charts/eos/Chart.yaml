@@ -1,0 +1,17 @@
+apiVersion: v2
+name: eos
+description: Zero-database Kubernetes-native application portal powered by Authentik
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/Aelytud/Eos
+sources:
+  - https://github.com/Aelytud/Eos
+keywords:
+  - authentik
+  - portal
+  - dashboard
+  - homelab
+  - zero-trust
+maintainers:
+  - name: Aelytud
