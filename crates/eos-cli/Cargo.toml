@@ -14,8 +14,11 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+eos-auth.workspace = true
 eos-config.workspace = true
+eos-health.workspace = true
 eos-server.workspace = true
+metrics.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

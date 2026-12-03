@@ -1,8 +1,17 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use eos_config::{AppConfig, AuthMode, LogFormat, generate_json_schema_pretty};
+use eos_auth::Authenticator;
+use eos_config::{
+    AppConfig, AuthMode, ConfigStore, LogFormat, ReloadOutcome, generate_json_schema_pretty,
+    spawn_config_watcher,
+};
+use eos_health::{HealthRegistry, spawn_prober};
+use eos_server::{AppState, init_prometheus_recorder, run_server};
+use metrics::counter;
+use tokio::sync::watch;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, fmt};
 
@@ -75,7 +84,8 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Commands::Serve { config, mode, bind } => {
-            let mut cfg = if config.exists() {
+            let config_exists = config.exists();
+            let mut cfg = if config_exists {
                 AppConfig::load_from_file(&config)?
             } else {
                 let mut default_cfg = AppConfig::default();
@@ -96,8 +106,63 @@ async fn main() -> anyhow::Result<()> {
             }
             cfg.validate()?;
             init_tracing(cfg.logging.format, &cfg.logging.level);
+
+            let metrics_handle = init_prometheus_recorder();
+            let auth = Authenticator::from_app_config(&cfg)
+                .context("failed to initialize authenticator")?;
+            let config_store = ConfigStore::new(cfg.clone());
+            let health = HealthRegistry::new();
+            health.sync_static_targets(&cfg);
+
+            let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            tokio::spawn(wait_for_shutdown_signal(shutdown_tx));
+
+            // Keep Prometheus histogram upkeep running periodically
+            let upkeep_handle = metrics_handle.clone();
+            let mut upkeep_rx = shutdown_rx.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(10));
+                loop {
+                    tokio::select! {
+                        _ = ticker.tick() => {
+                            upkeep_handle.run_upkeep();
+                        }
+                        res = upkeep_rx.changed() => {
+                            if res.is_err() || *upkeep_rx.borrow() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+
+            if config_exists {
+                let watcher_store = config_store.clone();
+                let watcher_health = health.clone();
+                spawn_config_watcher(
+                    config.clone(),
+                    config_store.clone(),
+                    Duration::from_secs(2),
+                    shutdown_rx.clone(),
+                    move |outcome| match outcome {
+                        ReloadOutcome::Reloaded => {
+                            counter!("eos_config_reloads_total", "outcome" => "reloaded")
+                                .increment(1);
+                            watcher_health.sync_static_targets(&watcher_store.current());
+                        }
+                        ReloadOutcome::Failed => {
+                            counter!("eos_config_reloads_total", "outcome" => "failed")
+                                .increment(1);
+                        }
+                    },
+                );
+            }
+
+            spawn_prober(config_store.clone(), health.clone(), shutdown_rx.clone());
+
+            let state = AppState::build(config_store, auth, health, metrics_handle)?;
             info!(mode = %cfg.auth.mode, bind = %cfg.server.bind_addr, "starting eos server");
-            anyhow::bail!("eos-server entrypoint is scheduled for M1/M3");
+            run_server(state, shutdown_rx).await
         }
     }
 }
@@ -119,4 +184,32 @@ fn init_tracing(format: LogFormat, default_filter: &str) {
             fmt().with_env_filter(filter).pretty().init();
         }
     }
+}
+
+async fn wait_for_shutdown_signal(shutdown_tx: watch::Sender<bool>) {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
+
+    info!("shutdown signal received; draining connections");
+    let _ = shutdown_tx.send(true);
 }
