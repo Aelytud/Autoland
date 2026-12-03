@@ -1,0 +1,133 @@
+# yaml-language-server: $schema=../docs/eos.schema.json
+# Primary configuration: Native OIDC with Authentik (`goauthentik.io/api`).
+# In production, omit secrets from YAML and inject them via environment variables:
+#   EOS_SESSION_SECRET, EOS_OIDC_CLIENT_SECRET, EOS_KETO_PROXY_SECRET
+
+server:
+  bindAddr: "0.0.0.0:8080"
+  publicUrl: "https://eos.example.com"
+  refreshRateLimitPerMin: 12
+  iconRateLimitPerMin: 120
+
+logging:
+  format: json
+  level: info
+
+portal:
+  title: "Eos"
+  subtitle: "Homelab Platform Portal"
+  defaultDensity: grid
+  openLinksInNewTabDefault: true
+  authentikUserSettingsUrl: "https://auth.example.com/if/user/#/settings"
+  authentikAdminUrl: "https://auth.example.com/if/admin/"
+
+auth:
+  mode: oidc
+  adminGroups:
+    - admins
+    - eos-admins
+  sessionCookieName: eos_session
+  sessionTtlSecs: 28800
+  tokenRefreshSkewSecs: 60
+  cookieSecure: true
+  # Replace or inject via EOS_SESSION_SECRET in production
+  sessionSecret: "example-only-replace-via-EOS_SESSION_SECRET"
+  oidc:
+    issuerUrl: "https://auth.example.com/application/o/eos/"
+    clientId: "eos-portal"
+    redirectUrl: "https://eos.example.com/auth/callback"
+    scopes:
+      - openid
+      - profile
+      - email
+      - groups
+      - goauthentik.io/api
+      - offline_access
+    groupsClaim: groups
+    postLoginRedirect: "/"
+
+authentik:
+  internalUrl: "http://authentik-server.authentik.svc.cluster.local:9000"
+  publicUrl: "https://auth.example.com"
+  requestTimeoutMs: 5000
+  catalogCacheTtlSecs: 60
+  iconProxy:
+    enabled: true
+    allowExternalHosts: false
+    maxSizeBytes: 524288
+    cacheTtlSecs: 600
+    maxCacheEntries: 256
+
+overrides:
+  hiddenSlugs:
+    - eos
+    - authentik-outpost
+  groupOrder:
+    - Platform
+    - Productivity
+    - Media
+    - Infrastructure
+  groups:
+    Platform:
+      icon: "i-lucide-cpu"
+    Productivity:
+      icon: "i-lucide-folder-kanban"
+    Media:
+      icon: "i-lucide-film"
+    Infrastructure:
+      icon: "i-lucide-server"
+  apps:
+    keto:
+      group: Platform
+      sortOrder: 10
+      tags: ["workspaces", "desktop", "selkies"]
+      badge: "Core"
+      probeUrl: "http://keto-server.keto-system.svc.cluster.local:8080/healthz"
+      probeExpectedStatus: [200]
+    immich:
+      group: Media
+      tags: ["photos", "backup"]
+      probeUrl: "http://immich-server.media.svc.cluster.local:2283/api/server/ping"
+
+bookmarks:
+  - id: proxmox-main
+    name: "Proxmox VE"
+    group: Infrastructure
+    url: "https://pve.internal.example.com"
+    icon: "i-lucide-server"
+    description: "Cluster hypervisor management"
+    tags: ["hypervisor", "infra"]
+    badge: "Infra"
+    openInNewTab: true
+    allowedGroups: ["admins", "infra-ops"]
+    probeUrl: "https://pve.internal.example.com/api2/json/version"
+    probeExpectedStatus: [200, 401]
+
+health:
+  enabled: true
+  intervalSecs: 30
+  timeoutMs: 2500
+  concurrency: 12
+  degradedThresholdMs: 1200
+  followRedirects: false
+  expectedStatuses: [200, 204, 301, 302, 303, 307, 308, 401]
+  ssrf:
+    blockLoopback: true
+    blockLinkLocal: true
+    blockedCidrs:
+      - "169.254.169.254/32"
+      - "100.100.100.200/32"
+      - "fe80::/10"
+
+widgets:
+  greeting:
+    enabled: true
+    clockFormat: 24h
+    showStatsSummary: true
+  keto:
+    enabled: true
+    mode: server-proxy
+    baseUrl: "http://keto-server.keto-system.svc.cluster.local:8080"
+    publicUrl: "https://keto.example.com"
+    timeoutMs: 2000
+    trustedProxyHeaderSecretName: "X-Keto-Outpost-Secret"

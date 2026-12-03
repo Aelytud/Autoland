@@ -1,0 +1,21 @@
+[package]
+name = "eos-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified CLI entrypoint for Eos (serve | validate-config | schema)"
+
+[[bin]]
+name = "eos"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+eos-config.workspace = true
+eos-server.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

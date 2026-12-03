@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/eos-config",
+    "crates/eos-auth",
+    "crates/eos-authentik",
+    "crates/eos-health",
+    "crates/eos-server",
+    "crates/eos-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Aelytud/Eos"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# Internal crates
+eos-config = { path = "crates/eos-config" }
+eos-auth = { path = "crates/eos-auth" }
+eos-authentik = { path = "crates/eos-authentik" }
+eos-health = { path = "crates/eos-health" }
+eos-server = { path = "crates/eos-server" }
+
+# Async & Web
+tokio = { version = "1.44", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+axum = { version = "0.8", features = ["macros"] }
+axum-extra = { version = "0.12", features = ["cookie"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "set-header"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+
+# Auth & Crypto
+openidconnect = { version = "4.1", default-features = false, features = ["reqwest"] }
+aes-gcm = "0.11"
+flate2 = "1.1"
+sha2 = "0.10"
+base64 = "0.22"
+subtle = "2.6"
+ipnet = "2.11"
+
+# Serialization, Config & CLI
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml_ng = "0.10"
+schemars = { version = "1.0", features = ["chrono04"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+arc-swap = "1.7"
+
+# Time, IDs, Errors & Telemetry
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+dashmap = "6.1"
+url = "2.5"
+
+# Metrics
+metrics = "0.24"
+metrics-exporter-prometheus = { version = "0.18", default-features = false }

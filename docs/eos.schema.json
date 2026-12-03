@@ -1,0 +1,1122 @@
+{
+  "$defs": {
+    "AppOverride": {
+      "properties": {
+        "badge": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "openInNewTab": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "probeDisabled": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "probeExpectedStatus": {
+          "default": null,
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "probeUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sortOrder": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "AuthConfig": {
+      "properties": {
+        "adminGroups": {
+          "default": [
+            "admins",
+            "eos-admins"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cookieDomain": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cookieSecure": {
+          "default": true,
+          "type": "boolean"
+        },
+        "dev": {
+          "$ref": "#/$defs/DevAuthConfig",
+          "default": {
+            "devApps": [],
+            "email": "alex@homelab.local",
+            "groups": [
+              "users",
+              "admins"
+            ],
+            "uid": "dev-user-1",
+            "username": "alex"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/AuthMode",
+          "default": "oidc"
+        },
+        "oidc": {
+          "$ref": "#/$defs/OidcConfig",
+          "default": {
+            "clientId": "",
+            "clientSecret": null,
+            "endSessionUrl": null,
+            "groupsClaim": "groups",
+            "issuerUrl": "",
+            "postLoginRedirect": "/",
+            "redirectUrl": "",
+            "scopes": [
+              "openid",
+              "profile",
+              "email",
+              "groups",
+              "goauthentik.io/api",
+              "offline_access"
+            ]
+          }
+        },
+        "sessionCookieName": {
+          "default": "eos_session",
+          "type": "string"
+        },
+        "sessionSecret": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionTtlSecs": {
+          "default": 28800,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokenRefreshSkewSecs": {
+          "default": 60,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trustedProxy": {
+          "$ref": "#/$defs/TrustedProxyConfig",
+          "default": {
+            "emailHeader": "X-authentik-email",
+            "groupsHeader": "X-authentik-groups",
+            "groupsSeparator": "|",
+            "sharedSecretHeader": null,
+            "sharedSecretValue": null,
+            "trustedCidrs": [
+              "10.0.0.0/8",
+              "172.16.0.0/12",
+              "192.168.0.0/16"
+            ],
+            "uidHeader": "X-authentik-uid",
+            "usernameHeader": "X-authentik-username"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "AuthMode": {
+      "enum": [
+        "oidc",
+        "trusted-proxy",
+        "dev"
+      ],
+      "type": "string"
+    },
+    "AuthentikConfig": {
+      "properties": {
+        "apiToken": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "catalogCacheTtlSecs": {
+          "default": 60,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "checkAccessConcurrency": {
+          "default": 10,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iconProxy": {
+          "$ref": "#/$defs/IconProxyConfig",
+          "default": {
+            "allowExternalHosts": false,
+            "allowedHosts": [],
+            "cacheTtlSecs": 600,
+            "enabled": true,
+            "maxCacheEntries": 256,
+            "maxSizeBytes": 524288
+          }
+        },
+        "internalUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "publicUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "requestTimeoutMs": {
+          "default": 5000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "userAccessCacheTtlSecs": {
+          "default": 30,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "BookmarkConfig": {
+      "properties": {
+        "allowedGroups": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "badge": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "default": "",
+          "type": "string"
+        },
+        "icon": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "type": "string"
+        },
+        "openInNewTab": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "probeDisabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "probeExpectedStatus": {
+          "default": null,
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "probeUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sortOrder": {
+          "default": null,
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "url": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ClockFormat": {
+      "enum": [
+        "24h",
+        "12h"
+      ],
+      "type": "string"
+    },
+    "DensityMode": {
+      "enum": [
+        "grid",
+        "compact"
+      ],
+      "type": "string"
+    },
+    "DevAppFixture": {
+      "properties": {
+        "allowedGroups": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "default": "Applications",
+          "type": "string"
+        },
+        "icon": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "launchUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "type": "string"
+        },
+        "openInNewTab": {
+          "default": true,
+          "type": "boolean"
+        },
+        "publisher": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slug": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DevAuthConfig": {
+      "properties": {
+        "devApps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DevAppFixture"
+          },
+          "type": "array"
+        },
+        "email": {
+          "default": "alex@homelab.local",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "groups": {
+          "default": [
+            "users",
+            "admins"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "uid": {
+          "default": "dev-user-1",
+          "type": "string"
+        },
+        "username": {
+          "default": "alex",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "GreetingWidgetConfig": {
+      "properties": {
+        "clockFormat": {
+          "$ref": "#/$defs/ClockFormat",
+          "default": "24h"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showStatsSummary": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "GroupOverride": {
+      "properties": {
+        "icon": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HealthConfig": {
+      "properties": {
+        "allowTlsInsecure": {
+          "default": false,
+          "type": "boolean"
+        },
+        "concurrency": {
+          "default": 12,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "degradedThresholdMs": {
+          "default": 1200,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "expectedStatuses": {
+          "default": [
+            200,
+            204,
+            301,
+            302,
+            303,
+            307,
+            308,
+            401
+          ],
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "followRedirects": {
+          "default": false,
+          "type": "boolean"
+        },
+        "intervalSecs": {
+          "default": 30,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ssrf": {
+          "$ref": "#/$defs/SsrfConfig",
+          "default": {
+            "blockLinkLocal": true,
+            "blockLoopback": true,
+            "blockedCidrs": [
+              "169.254.169.254/32",
+              "100.100.100.200/32",
+              "fe80::/10"
+            ]
+          }
+        },
+        "staleTargetTtlSecs": {
+          "default": 900,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeoutMs": {
+          "default": 2500,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "IconProxyConfig": {
+      "properties": {
+        "allowExternalHosts": {
+          "default": false,
+          "type": "boolean"
+        },
+        "allowedHosts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cacheTtlSecs": {
+          "default": 600,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "maxCacheEntries": {
+          "default": 256,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxSizeBytes": {
+          "default": 524288,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "KetoWidgetConfig": {
+      "properties": {
+        "baseUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/KetoWidgetMode",
+          "default": "server-proxy"
+        },
+        "publicUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeoutMs": {
+          "default": 2000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trustedProxyHeaderSecretName": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trustedProxyHeaderSecretValue": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KetoWidgetMode": {
+      "enum": [
+        "server-proxy",
+        "browser-direct"
+      ],
+      "type": "string"
+    },
+    "LogFormat": {
+      "enum": [
+        "json",
+        "pretty"
+      ],
+      "type": "string"
+    },
+    "LoggingConfig": {
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/LogFormat",
+          "default": "json"
+        },
+        "level": {
+          "default": "info",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OidcConfig": {
+      "properties": {
+        "clientId": {
+          "default": "",
+          "type": "string"
+        },
+        "clientSecret": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endSessionUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "groupsClaim": {
+          "default": "groups",
+          "type": "string"
+        },
+        "issuerUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "postLoginRedirect": {
+          "default": "/",
+          "type": "string"
+        },
+        "redirectUrl": {
+          "default": "",
+          "type": "string"
+        },
+        "scopes": {
+          "default": [
+            "openid",
+            "profile",
+            "email",
+            "groups",
+            "goauthentik.io/api",
+            "offline_access"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "OverridesConfig": {
+      "properties": {
+        "apps": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AppOverride"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "groupOrder": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "groups": {
+          "additionalProperties": {
+            "$ref": "#/$defs/GroupOverride"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "hiddenSlugs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PortalConfig": {
+      "properties": {
+        "authentikAdminUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "authentikUserSettingsUrl": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "defaultDensity": {
+          "$ref": "#/$defs/DensityMode",
+          "default": "grid"
+        },
+        "openLinksInNewTabDefault": {
+          "default": true,
+          "type": "boolean"
+        },
+        "subtitle": {
+          "default": "Application Portal",
+          "type": "string"
+        },
+        "title": {
+          "default": "Eos",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ServerConfig": {
+      "properties": {
+        "bindAddr": {
+          "default": "0.0.0.0:8080",
+          "description": "Socket address for the HTTP server (`0.0.0.0:8080`).",
+          "type": "string"
+        },
+        "corsOrigins": {
+          "default": [],
+          "description": "Allowed CORS origins if browser requests originate from a separate origin.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "iconRateLimitPerMin": {
+          "default": 120,
+          "description": "Max icon proxy requests per user per minute.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "publicUrl": {
+          "default": null,
+          "description": "Public base URL used for origin checks on mutating auth requests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refreshRateLimitPerMin": {
+          "default": 12,
+          "description": "Max forced catalog refreshes (`?refresh=true`) per user per minute.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "SsrfConfig": {
+      "properties": {
+        "blockLinkLocal": {
+          "default": true,
+          "type": "boolean"
+        },
+        "blockLoopback": {
+          "default": true,
+          "type": "boolean"
+        },
+        "blockedCidrs": {
+          "default": [
+            "169.254.169.254/32",
+            "100.100.100.200/32",
+            "fe80::/10"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "TrustedProxyConfig": {
+      "properties": {
+        "emailHeader": {
+          "default": "X-authentik-email",
+          "type": "string"
+        },
+        "groupsHeader": {
+          "default": "X-authentik-groups",
+          "type": "string"
+        },
+        "groupsSeparator": {
+          "default": "|",
+          "type": "string"
+        },
+        "sharedSecretHeader": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sharedSecretValue": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trustedCidrs": {
+          "default": [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "uidHeader": {
+          "default": "X-authentik-uid",
+          "type": "string"
+        },
+        "usernameHeader": {
+          "default": "X-authentik-username",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "WidgetsConfig": {
+      "properties": {
+        "greeting": {
+          "$ref": "#/$defs/GreetingWidgetConfig",
+          "default": {
+            "clockFormat": "24h",
+            "enabled": true,
+            "showStatsSummary": true
+          }
+        },
+        "keto": {
+          "$ref": "#/$defs/KetoWidgetConfig",
+          "default": {
+            "baseUrl": null,
+            "enabled": false,
+            "mode": "server-proxy",
+            "publicUrl": null,
+            "timeoutMs": 2000,
+            "trustedProxyHeaderSecretName": null,
+            "trustedProxyHeaderSecretValue": null
+          }
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Root configuration structure loaded from `eos.yaml`.",
+  "properties": {
+    "auth": {
+      "$ref": "#/$defs/AuthConfig",
+      "default": {
+        "adminGroups": [
+          "admins",
+          "eos-admins"
+        ],
+        "cookieDomain": null,
+        "cookieSecure": true,
+        "dev": {
+          "devApps": [],
+          "email": "alex@homelab.local",
+          "groups": [
+            "users",
+            "admins"
+          ],
+          "uid": "dev-user-1",
+          "username": "alex"
+        },
+        "mode": "oidc",
+        "oidc": {
+          "clientId": "",
+          "clientSecret": null,
+          "endSessionUrl": null,
+          "groupsClaim": "groups",
+          "issuerUrl": "",
+          "postLoginRedirect": "/",
+          "redirectUrl": "",
+          "scopes": [
+            "openid",
+            "profile",
+            "email",
+            "groups",
+            "goauthentik.io/api",
+            "offline_access"
+          ]
+        },
+        "sessionCookieName": "eos_session",
+        "sessionSecret": null,
+        "sessionTtlSecs": 28800,
+        "tokenRefreshSkewSecs": 60,
+        "trustedProxy": {
+          "emailHeader": "X-authentik-email",
+          "groupsHeader": "X-authentik-groups",
+          "groupsSeparator": "|",
+          "sharedSecretHeader": null,
+          "sharedSecretValue": null,
+          "trustedCidrs": [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16"
+          ],
+          "uidHeader": "X-authentik-uid",
+          "usernameHeader": "X-authentik-username"
+        }
+      }
+    },
+    "authentik": {
+      "$ref": "#/$defs/AuthentikConfig",
+      "default": {
+        "apiToken": null,
+        "catalogCacheTtlSecs": 60,
+        "checkAccessConcurrency": 10,
+        "iconProxy": {
+          "allowExternalHosts": false,
+          "allowedHosts": [],
+          "cacheTtlSecs": 600,
+          "enabled": true,
+          "maxCacheEntries": 256,
+          "maxSizeBytes": 524288
+        },
+        "internalUrl": "",
+        "publicUrl": "",
+        "requestTimeoutMs": 5000,
+        "userAccessCacheTtlSecs": 30
+      }
+    },
+    "bookmarks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BookmarkConfig"
+      },
+      "type": "array"
+    },
+    "health": {
+      "$ref": "#/$defs/HealthConfig",
+      "default": {
+        "allowTlsInsecure": false,
+        "concurrency": 12,
+        "degradedThresholdMs": 1200,
+        "enabled": true,
+        "expectedStatuses": [
+          200,
+          204,
+          301,
+          302,
+          303,
+          307,
+          308,
+          401
+        ],
+        "followRedirects": false,
+        "intervalSecs": 30,
+        "ssrf": {
+          "blockLinkLocal": true,
+          "blockLoopback": true,
+          "blockedCidrs": [
+            "169.254.169.254/32",
+            "100.100.100.200/32",
+            "fe80::/10"
+          ]
+        },
+        "staleTargetTtlSecs": 900,
+        "timeoutMs": 2500
+      }
+    },
+    "logging": {
+      "$ref": "#/$defs/LoggingConfig",
+      "default": {
+        "format": "json",
+        "level": "info"
+      }
+    },
+    "overrides": {
+      "$ref": "#/$defs/OverridesConfig",
+      "default": {
+        "apps": {},
+        "groupOrder": [],
+        "groups": {},
+        "hiddenSlugs": []
+      }
+    },
+    "portal": {
+      "$ref": "#/$defs/PortalConfig",
+      "default": {
+        "authentikAdminUrl": null,
+        "authentikUserSettingsUrl": null,
+        "defaultDensity": "grid",
+        "openLinksInNewTabDefault": true,
+        "subtitle": "Application Portal",
+        "title": "Eos"
+      }
+    },
+    "server": {
+      "$ref": "#/$defs/ServerConfig",
+      "default": {
+        "bindAddr": "0.0.0.0:8080",
+        "corsOrigins": [],
+        "iconRateLimitPerMin": 120,
+        "publicUrl": null,
+        "refreshRateLimitPerMin": 12
+      }
+    },
+    "widgets": {
+      "$ref": "#/$defs/WidgetsConfig",
+      "default": {
+        "greeting": {
+          "clockFormat": "24h",
+          "enabled": true,
+          "showStatsSummary": true
+        },
+        "keto": {
+          "baseUrl": null,
+          "enabled": false,
+          "mode": "server-proxy",
+          "publicUrl": null,
+          "timeoutMs": 2000,
+          "trustedProxyHeaderSecretName": null,
+          "trustedProxyHeaderSecretValue": null
+        }
+      }
+    }
+  },
+  "title": "AppConfig",
+  "type": "object"
+}
