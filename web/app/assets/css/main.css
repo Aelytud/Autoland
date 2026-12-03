@@ -1,0 +1,20 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Kronos platform design tokens */
+:root {
+  --eos-bg: #09090b;
+  --eos-surface: #121216;
+  --eos-surface-elevated: #18181f;
+  --eos-border: rgba(255, 255, 255, 0.08);
+  --eos-accent: #10b981;
+}
+
+html,
+body,
+#__nuxt {
+  height: 100%;
+  background-color: var(--eos-bg);
+  color: #f4f4f5;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
