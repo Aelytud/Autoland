@@ -1,6 +1,6 @@
 # Autoland
 
-**Autoland** is a lightweight, zero-database, Kubernetes-native application portal powered directly by the **Authentik Applications API**—built with **Rust**, **Nuxt 4**, and declarative **YAML** configuration in the **Kronos** design system.
+**Autoland** is a lightweight, zero-database, Kubernetes-native application portal powered directly by the **Authentik Applications API**—built with **Rust**, **SvelteKit 2** (`@aelytud/kronos-ui`), and declarative **YAML** configuration in the **KronosUI** design system.
 
 Autoland establishes the foundational UI design conventions and GitOps deployment workflow for the homelab platform alongside [`Aelytud/Keto-Workspace`](https://github.com/Aelytud/Keto-Workspace), replacing heavy, database-backed dashboards like Homarr or Heimdall with a fast, strictly authorized, zero-maintenance portal.
 
@@ -12,7 +12,7 @@ Autoland establishes the foundational UI design conventions and GitOps deploymen
 - **Stateless & Dual-Mode Zero-Trust Auth:** Primary authentication uses **Native OIDC** with Authentik's `goauthentik.io/api` scope—querying only what the signed-in user is permitted to see without requiring a static superuser token. Session state lives in compressed, AES-256-GCM encrypted, automatically chunked `HttpOnly` cookies (multi-replica ready without Redis). Optional **Trusted Proxy** mode supports Authentik Proxy Outposts with fail-closed peer CIDR verification and a read-only service token.
 - **Declarative YAML & GitOps Overlays:** Portal branding, hidden slugs, explicit group ordering, custom tags/badges, internal health-probe URLs, and RBAC-scoped extra bookmarks live in a single validated `autoland.yaml` file (`ConfigMap`-friendly with atomic hot-reload).
 - **SSRF-Safe Live Health Checks:** An asynchronous background prober monitors configured HTTP/HTTPS targets with connection-time IP validation, ForwardAuth-aware status matching, and strict per-user SSE filtering so status updates never leak unauthorized applications.
-- **Unified Design (`Kronos`):** The Nuxt 4 frontend consumes the [`@aelytud/kronos`](https://github.com/Aelytud/KronosUI) design system layer (`tokens.css`, `kronos.css`, 6 switchable themes, IBM Plex typography, `.u-app` shell, tmux-style status line, and `⌘K` command menu).
+- **Unified Design (`KronosUI`):** The SvelteKit 2 frontend consumes [`@aelytud/kronos-ui`](https://github.com/Aelytud/KronosUI) (`<KronosShell>`, design tokens, 6 switchable themes, self-hosted IBM Plex typography, tmux-style status line, and `⌘K` command menu).
 
 ---
 
@@ -21,7 +21,7 @@ Autoland establishes the foundational UI design conventions and GitOps deploymen
 | Layer | Technology |
 |---|---|
 | **Backend & API** | Rust (`axum`, `reqwest`, `tokio`, `tower`, `schemars`) |
-| **Frontend** | Nuxt 4 + TypeScript (`@aelytud/kronos` layer, 6 themes, IBM Plex) |
+| **Frontend** | SvelteKit 2 + Svelte 5 + TypeScript (`@aelytud/kronos-ui`, 6 themes, IBM Plex) |
 | **Identity & App Source** | Authentik v3 API (`goauthentik.io/api` OIDC primary; optional Proxy Outpost + Service Account) |
 | **Deployment & Config** | Declarative YAML (`autoland.yaml` + JSON Schema), Helm Chart, Multi-arch GHCR containers, OCI Helm release |
 
@@ -40,7 +40,7 @@ Autoland/
 │   ├── autoland-health/       # Background HTTP/HTTPS prober, SSRF guard & per-user SSE broadcaster
 │   ├── autoland-server/       # Axum REST API (/api/v1), SSE, Keto widget bridge & Prometheus /metrics
 │   └── autoland-cli/          # Unified binary (serve | validate-config | schema)
-├── web/                  # Nuxt 4 + TypeScript frontend (Kronos design system, Topbar + Search-Focus)
+├── web/                  # SvelteKit 2 + TypeScript static SPA (@aelytud/kronos-ui)
 ├── deploy/
 │   └── charts/autoland/       # Official Helm chart (ConfigMap, Deployments, NetPol, Ingress/Gateway, ServiceMonitor)
 ├── examples/             # Example autoland.yaml configurations
@@ -64,7 +64,7 @@ Autoland/
 - [Product & Domain Concept](docs/concept.md) – Vision, scope boundaries, feature set, UX, and milestones
 - [Technical Architecture](docs/architecture.md) – System overview, Authentik API flows, stateless cookie design, SSRF-safe health prober, Keto bridge, and deployment model
 - [Implementation Plan](docs/plan.md) – Detailed work packages, dependencies, and acceptance criteria for **M0–M4**
-- [Local Development Guide](docs/local-dev.md) – Running Autoland locally with `autoland serve --config examples/autoland.dev.yaml` and the Nuxt dev server
+- [Local Development Guide](docs/local-dev.md) – Running Autoland locally with `autoland serve --config examples/autoland.dev.yaml` and the Vite dev server
 - [Authentik Native OIDC Setup](docs/authentik-oidc-setup.md) – Configuring Authentik OAuth2/OIDC Provider with `goauthentik.io/api` and `offline_access`
 - [Authentik Proxy Outpost Setup](docs/authentik-proxy-setup.md) – Configuring Authentik Proxy Outpost (`trusted-proxy`) and a read-only service account token
 - [Configuration Reference](docs/config-reference.md) – Complete `autoland.yaml` schema ([`autoland.schema.json`](docs/autoland.schema.json)), environment variables, and hot-reload reference

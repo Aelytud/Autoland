@@ -29,7 +29,7 @@ The backend listens on `http://127.0.0.1:8080`. Useful verification URLs:
 - `http://127.0.0.1:8080/api/v1/portal`
 - `http://127.0.0.1:8080/metrics`
 
-### Terminal 2 – Start the Nuxt 4 Frontend
+### Terminal 2 – Start the SvelteKit 2 Frontend
 
 ```bash
 cd web
@@ -37,7 +37,9 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. Nitro automatically proxies `/api/*` and `/auth/*` requests to `http://127.0.0.1:8080` (`runtimeConfig.apiProxyTarget`).
+Open `http://localhost:5173` (or the port printed by Vite). Vite automatically proxies `/api/*` and `/auth/*` requests to `http://127.0.0.1:8080` (`AUTOLAND_API_TARGET`).
+
+> **Local KronosUI development:** `web/package.json` references the packed `@aelytud/kronos-ui` tarball in `../../KronosUI/.local-pkgs/` so installs work without symlinks across drives. Run `npm run pack:local` in `KronosUI` after updating Kronos components, or switch to `"^0.1.0"` with `web/.npmrc` once published to your GitLab npm registry.
 
 ---
 
@@ -71,8 +73,8 @@ cargo run --bin autoland -- validate-config --file examples/autoland.trusted-pro
 cargo run --bin autoland -- validate-config --file examples/autoland.dev.yaml
 cargo run --bin autoland -- schema --output docs/autoland.schema.json
 
-# Frontend typecheck and production build
-cd web && npm run typecheck && npm run build
+# Frontend check, build, and Kronos lint
+cd web && npm run check && npm run build && npm run lint:kronos
 
 # Helm chart lint and template verification
 helm lint deploy/charts/autoland

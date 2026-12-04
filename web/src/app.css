@@ -1,4 +1,6 @@
-/* Autoland Kronos Extensions — uses only Kronos CSS variables */
+@import "@aelytud/kronos-ui/styles.css";
+@import "tailwindcss";
+@import "@aelytud/kronos-ui/tailwind.css";
 
 .e-app-grid {
   display: grid;
@@ -15,6 +17,7 @@
   border-radius: var(--radius-md);
   color: var(--ink);
   transition: background-color var(--dur-1) var(--ease-out);
+  cursor: pointer;
 }
 
 .e-app-card:hover {
@@ -161,10 +164,4 @@
   padding: var(--space-3) var(--space-4);
   background: var(--bg-200);
   border-radius: var(--radius-md);
-}
-
-.e-theme-popover {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
