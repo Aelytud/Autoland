@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
 use eos_config::AppConfig;
+use eos_health::ssrf::{SsrfPolicy, validate_ip, validate_url_literal_ip};
+use futures::StreamExt;
 use reqwest::Client;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
@@ -75,6 +77,30 @@ impl IconProxy {
             });
         }
 
+        // Enforce SSRF policy for external icon hosts (outside configured Authentik origins)
+        if !matches_authentik_origin(&resolved_url, cfg) {
+            let policy =
+                SsrfPolicy::from_config(&cfg.health.ssrf).map_err(|e| AuthentikError::Icon {
+                    status: 500,
+                    message: e.to_string(),
+                })?;
+            validate_url_literal_ip(&resolved_url, &policy).map_err(|e| AuthentikError::Icon {
+                status: 403,
+                message: e.to_string(),
+            })?;
+            if let Some(host) = resolved_url.host_str() {
+                let port = resolved_url.port_or_known_default().unwrap_or(80);
+                if let Ok(addrs) = tokio::net::lookup_host((host, port)).await {
+                    for addr in addrs {
+                        validate_ip(addr.ip(), &policy).map_err(|e| AuthentikError::Icon {
+                            status: 403,
+                            message: e.to_string(),
+                        })?;
+                    }
+                }
+            }
+        }
+
         let cache_key = resolved_url.to_string();
         if proxy_cfg.cache_ttl_secs > 0
             && let Some(entry) = self.cache.get(&cache_key)
@@ -132,23 +158,27 @@ impl IconProxy {
             });
         }
 
-        let bytes = resp.bytes().await.map_err(|e| AuthentikError::Icon {
-            status: 502,
-            message: format!("failed reading icon body: {e}"),
-        })?;
-
-        if bytes.len() > proxy_cfg.max_size_bytes {
-            return Err(AuthentikError::Icon {
-                status: 413,
-                message: format!(
-                    "upstream icon exceeds {} bytes limit",
-                    proxy_cfg.max_size_bytes
-                ),
-            });
+        let mut body_stream = resp.bytes_stream();
+        let mut bytes = Vec::with_capacity(proxy_cfg.max_size_bytes.min(65_536));
+        while let Some(chunk_res) = body_stream.next().await {
+            let chunk = chunk_res.map_err(|e| AuthentikError::Icon {
+                status: 502,
+                message: format!("failed reading icon body: {e}"),
+            })?;
+            if bytes.len().saturating_add(chunk.len()) > proxy_cfg.max_size_bytes {
+                return Err(AuthentikError::Icon {
+                    status: 413,
+                    message: format!(
+                        "upstream icon exceeds {} bytes limit",
+                        proxy_cfg.max_size_bytes
+                    ),
+                });
+            }
+            bytes.extend_from_slice(&chunk);
         }
 
         let asset = IconAsset {
-            bytes: bytes.to_vec(),
+            bytes,
             is_svg: content_type == "image/svg+xml",
             content_type,
         };
@@ -223,14 +253,7 @@ pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &AppConfig) -> Result<Url, 
         })
 }
 
-fn is_allowed_icon_origin(target: &Url, cfg: &AppConfig) -> bool {
-    if !matches!(target.scheme(), "http" | "https") || !target.has_host() {
-        return false;
-    }
-    if cfg.authentik.icon_proxy.allow_external_hosts {
-        return true;
-    }
-
+fn matches_authentik_origin(target: &Url, cfg: &AppConfig) -> bool {
     let Some(target_host) = target.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
@@ -250,7 +273,20 @@ fn is_allowed_icon_origin(target: &Url, cfg: &AppConfig) -> bool {
             return true;
         }
     }
+    false
+}
 
+fn is_allowed_icon_origin(target: &Url, cfg: &AppConfig) -> bool {
+    if !matches!(target.scheme(), "http" | "https") || !target.has_host() {
+        return false;
+    }
+    if cfg.authentik.icon_proxy.allow_external_hosts || matches_authentik_origin(target, cfg) {
+        return true;
+    }
+
+    let Some(target_host) = target.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
     cfg.authentik
         .icon_proxy
         .allowed_hosts

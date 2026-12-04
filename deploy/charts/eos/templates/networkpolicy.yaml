@@ -14,7 +14,19 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "eos.selectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+        {{- if .Values.networkPolicy.ingressNamespaceSelector }}
+        - namespaceSelector:
+            {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 12 }}
+          {{- if .Values.networkPolicy.ingressPodSelector }}
+          podSelector:
+            {{- toYaml .Values.networkPolicy.ingressPodSelector | nindent 12 }}
+          {{- end }}
+        {{- end }}
+      ports:
         - protocol: TCP
           port: {{ .Values.server.port }}
   egress:
@@ -37,8 +49,15 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.networkPolicy.ketoNamespace | quote }}
     {{- end }}
     {{- if .Values.networkPolicy.allowProbeEgress }}
-    # HTTP/HTTPS health checks & external Authentik/OIDC endpoints (loopback & metadata blocked in eos-health)
-    - ports:
+    # HTTP/HTTPS health checks & external Authentik/OIDC endpoints (metadata & link-local excluded)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.0.0/16
+              - 100.100.100.200/32
+              - 127.0.0.0/8
+      ports:
         - protocol: TCP
           port: 80
         - protocol: TCP
@@ -64,7 +83,16 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    - {{- if .Values.networkPolicy.ingressNamespaceSelector }}
+      from:
+        - namespaceSelector:
+            {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 12 }}
+          {{- if .Values.networkPolicy.ingressPodSelector }}
+          podSelector:
+            {{- toYaml .Values.networkPolicy.ingressPodSelector | nindent 12 }}
+          {{- end }}
+      {{- end }}
+      ports:
         - protocol: TCP
           port: {{ .Values.web.port }}
   egress:

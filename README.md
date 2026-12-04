@@ -12,7 +12,7 @@ Eos establishes the foundational UI design conventions and GitOps deployment wor
 - **Stateless & Dual-Mode Zero-Trust Auth:** Primary authentication uses **Native OIDC** with Authentik's `goauthentik.io/api` scope—querying only what the signed-in user is permitted to see without requiring a static superuser token. Session state lives in compressed, AES-256-GCM encrypted, automatically chunked `HttpOnly` cookies (multi-replica ready without Redis). Optional **Trusted Proxy** mode supports Authentik Proxy Outposts with fail-closed peer CIDR verification and a read-only service token.
 - **Declarative YAML & GitOps Overlays:** Portal branding, hidden slugs, explicit group ordering, custom tags/badges, internal health-probe URLs, and RBAC-scoped extra bookmarks live in a single validated `eos.yaml` file (`ConfigMap`-friendly with atomic hot-reload).
 - **SSRF-Safe Live Health Checks:** An asynchronous background prober monitors configured HTTP/HTTPS targets with connection-time IP validation, ForwardAuth-aware status matching, and strict per-user SSE filtering so status updates never leak unauthorized applications.
-- **Unified Design (`Kronos`):** The Nuxt 4 frontend adopts the visual tokens and component design of [`Aelytud/Kronos`](https://github.com/Aelytud/Kronos) (`@nuxt/ui` v4, Zinc/Emerald dark palette) in a fast, keyboard-centric **Topbar + Search-Focus** portal layout.
+- **Unified Design (`Kronos`):** The Nuxt 4 frontend consumes the [`@aelytud/kronos`](https://github.com/Aelytud/Kronos) design system layer (`tokens.css`, `kronos.css`, 6 switchable themes, IBM Plex typography, `.u-app` shell, tmux-style status line, and `⌘K` command menu).
 
 ---
 
@@ -21,13 +21,13 @@ Eos establishes the foundational UI design conventions and GitOps deployment wor
 | Layer | Technology |
 |---|---|
 | **Backend & API** | Rust (`axum`, `reqwest`, `tokio`, `tower`, `schemars`) |
-| **Frontend** | Nuxt 4 + TypeScript (`@nuxt/ui` v4, Tailwind CSS v4, `Kronos` design tokens) |
+| **Frontend** | Nuxt 4 + TypeScript (`@aelytud/kronos` layer, 6 themes, IBM Plex) |
 | **Identity & App Source** | Authentik v3 API (`goauthentik.io/api` OIDC primary; optional Proxy Outpost + Service Account) |
 | **Deployment & Config** | Declarative YAML (`eos.yaml` + JSON Schema), Helm Chart, Multi-arch GHCR containers, OCI Helm release |
 
 ---
 
-## Planned Repository Layout
+## Repository Layout
 
 ```text
 Eos/
@@ -49,7 +49,7 @@ Eos/
 
 ---
 
-## Roadmap (Milestones)
+## Milestones (Implemented)
 
 - **M0 – Foundation & Repo Setup:** Rust Cargo workspace (6 crates), `eos-config` schema & CLI (`validate-config`, `schema`), Nuxt 4 + `@nuxt/ui` v4 Kronos skeleton, Helm chart skeleton, example `eos.yaml` manifests, local dev guide, and CI checks.
 - **M1 – Core Auth, Authentik Engine & YAML Overlay:** `eos-auth` (Native OIDC with `goauthentik.io/api` and chunked AEAD cookies, fail-closed `trusted-proxy`, `dev` mode), `eos-authentik` (paginated user-context catalog + `check_access` evaluator + hardened icon proxy), `eos-config` hot-reload, and core `/api/v1` endpoints.

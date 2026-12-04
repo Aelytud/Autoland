@@ -89,6 +89,15 @@
             "groupsHeader": { "type": "string" },
             "groupsSeparator": { "type": "string" }
           }
+        },
+        "dev": {
+          "type": "object",
+          "properties": {
+            "username": { "type": "string" },
+            "uid": { "type": "string" },
+            "email": { "type": "string" },
+            "groups": { "type": "array", "items": { "type": "string" } }
+          }
         }
       }
     },
@@ -208,7 +217,9 @@
         "enabled": { "type": "boolean" },
         "allowProbeEgress": { "type": "boolean" },
         "authentikNamespace": { "type": "string" },
-        "ketoNamespace": { "type": "string" }
+        "ketoNamespace": { "type": "string" },
+        "ingressNamespaceSelector": { "type": "object" },
+        "ingressPodSelector": { "type": "object" }
       }
     },
     "metrics": {

@@ -62,66 +62,46 @@ const activeWorkspaces = computed(() =>
   (widget.value?.workspaces ?? []).filter((w) => w.desiredState === 'Running' || w.phase === 'Ready')
 )
 
-function phaseColor(phase: string): string {
-  switch (phase) {
-    case 'Ready':
-      return 'bg-emerald-400'
-    case 'Starting':
-    case 'PullingImage':
-    case 'Pending':
-      return 'bg-amber-400'
-    default:
-      return 'bg-zinc-500'
-  }
+function phaseTone(phase: string): 'success' | 'warning' | 'danger' | 'info' | null {
+  if (phase === 'Ready') return 'success'
+  if (phase === 'Starting' || phase === 'PullingImage' || phase === 'Pending') return 'warning'
+  if (phase === 'Error' || phase === 'Failed') return 'danger'
+  return null
 }
 </script>
 
 <template>
-  <section
-    v-if="meta.enabled && widget?.available"
-    class="rounded-xl border border-zinc-800/80 bg-zinc-900/60 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-  >
-    <div class="flex items-center gap-3 min-w-0">
-      <div class="size-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-        <UIcon name="i-lucide-monitor-play" class="size-4" />
-      </div>
-      <div class="min-w-0">
-        <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-          Keto Workspaces
-        </div>
-        <div v-if="activeWorkspaces.length === 0" class="text-xs text-zinc-500">
-          No active desktop sessions running
-        </div>
-      </div>
+  <section v-if="meta.enabled && widget?.available" class="e-keto-strip">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <KIcon name="desktop" />
+      <span style="font-weight: 500">Keto workspaces</span>
+      <span v-if="activeWorkspaces.length === 0" class="u-muted" style="font-size: 13px">
+        No active sessions
+      </span>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="e-inline-list">
       <a
         v-for="ws in activeWorkspaces.slice(0, 4)"
         :key="ws.name"
         :href="ws.streamUrl || meta.publicUrl || '#'"
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-800 border border-zinc-700/70 hover:border-emerald-500/40 text-xs text-zinc-200 transition-colors"
+        class="e-chip-link"
       >
-        <span class="size-2 rounded-full shrink-0" :class="phaseColor(ws.phase)" />
-        <span class="font-medium truncate max-w-40">{{ ws.displayName }}</span>
-        <span class="text-zinc-500 font-mono text-[11px]">{{ ws.phase }}</span>
-        <UIcon name="i-lucide-external-link" class="size-3 text-zinc-400" />
+        <KStatus :tone="phaseTone(ws.phase)">{{ ws.displayName }}</KStatus>
+        <KIcon name="external" />
       </a>
-
-      <UButton
+      <a
         v-if="meta.publicUrl"
-        :to="meta.publicUrl"
+        :href="meta.publicUrl"
         target="_blank"
-        external
-        size="xs"
-        color="primary"
-        variant="soft"
-        icon="i-lucide-arrow-up-right"
+        rel="noopener noreferrer"
+        class="u-btn u-btn-secondary u-btn-sm"
+        style="text-decoration: none"
       >
         Open Keto
-      </UButton>
+      </a>
     </div>
   </section>
 </template>

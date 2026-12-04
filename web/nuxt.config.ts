@@ -1,17 +1,13 @@
 export default defineNuxtConfig({
+  extends: ['@aelytud/kronos/nuxt'],
   compatibilityDate: '2025-07-15',
   future: {
     compatibilityVersion: 4
   },
   ssr: false,
-  modules: ['@nuxt/ui'],
-  css: ['~/assets/css/main.css'],
+  css: ['~/assets/css/eos.css'],
   typescript: {
     strict: true
-  },
-  colorMode: {
-    preference: 'dark',
-    fallback: 'dark'
   },
   runtimeConfig: {
     apiProxyTarget: 'http://127.0.0.1:8080',

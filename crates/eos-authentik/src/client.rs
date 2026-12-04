@@ -5,6 +5,7 @@ use dashmap::DashMap;
 use eos_auth::{AuthenticatedUser, Principal};
 use eos_config::{AppConfig, AuthMode};
 use futures::stream::{self, StreamExt};
+use metrics::{counter, histogram};
 use reqwest::Client;
 use reqwest::redirect::Policy;
 use thiserror::Error;
@@ -249,8 +250,12 @@ impl AuthentikClient {
             .map_err(|e| AuthentikError::Configuration(e.to_string()))?;
         url.query_pairs_mut().append_pair("username", username);
 
+        let started = Instant::now();
         let resp = self.http.get(url).bearer_auth(token).send().await?;
         let status = resp.status();
+        counter!("eos_authentik_requests_total", "endpoint" => "users", "status" => status.as_u16().to_string()).increment(1);
+        histogram!("eos_authentik_request_duration_seconds", "endpoint" => "users")
+            .record(started.elapsed().as_secs_f64());
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
             return Err(AuthentikError::ApiStatus {
@@ -301,8 +306,12 @@ impl AuthentikClient {
                 }
             }
 
+            let started = Instant::now();
             let resp = self.http.get(url).bearer_auth(bearer_token).send().await?;
             let status = resp.status();
+            counter!("eos_authentik_requests_total", "endpoint" => "applications", "status" => status.as_u16().to_string()).increment(1);
+            histogram!("eos_authentik_request_duration_seconds", "endpoint" => "applications")
+                .record(started.elapsed().as_secs_f64());
             if status.as_u16() == 401 || status.as_u16() == 403 {
                 let body = resp.text().await.unwrap_or_default();
                 return Err(AuthentikError::MissingCredentials(format!(
@@ -348,8 +357,12 @@ async fn check_app_access(
     url.query_pairs_mut()
         .append_pair("for_user", &user_pk.to_string());
 
+    let started = Instant::now();
     let resp = client.get(url).bearer_auth(token).send().await?;
     let status = resp.status();
+    counter!("eos_authentik_requests_total", "endpoint" => "check_access", "status" => status.as_u16().to_string()).increment(1);
+    histogram!("eos_authentik_request_duration_seconds", "endpoint" => "check_access")
+        .record(started.elapsed().as_secs_f64());
     if status.as_u16() == 403 || status.as_u16() == 404 {
         return Ok(false);
     }

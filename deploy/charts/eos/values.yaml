@@ -64,6 +64,13 @@ auth:
     emailHeader: "X-authentik-email"
     groupsHeader: "X-authentik-groups"
     groupsSeparator: "|"
+  dev:
+    username: "dev"
+    uid: "dev-local"
+    email: "dev@localhost"
+    groups:
+      - users
+      - admins
 
 authentik:
   internalUrl: "http://authentik-server.authentik.svc.cluster.local:9000"
@@ -165,6 +172,8 @@ networkPolicy:
   allowProbeEgress: true
   authentikNamespace: authentik
   ketoNamespace: keto-system
+  ingressNamespaceSelector: {}
+  ingressPodSelector: {}
 
 metrics:
   serviceMonitor:

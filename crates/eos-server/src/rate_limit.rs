@@ -24,6 +24,12 @@ impl UserRateLimiter {
 
         let now = Instant::now();
         let window = Duration::from_secs(60);
+        if self.windows.len() > 1024 {
+            self.windows.retain(|_, q| {
+                q.back()
+                    .is_some_and(|&latest| now.duration_since(latest) < window)
+            });
+        }
         let mut entry = self.windows.entry(key.to_string()).or_default();
 
         while let Some(&front) = entry.front() {

@@ -216,6 +216,12 @@ fn oidc_helpers_and_logout_csrf_origin_validation() {
         oidc.validate_logout_origin(&cross_origin),
         Err(AuthError::Forbidden(_))
     ));
+
+    let missing_headers = HeaderMap::new();
+    assert!(matches!(
+        oidc.validate_logout_origin(&missing_headers),
+        Err(AuthError::Forbidden(_))
+    ));
 }
 
 #[tokio::test]

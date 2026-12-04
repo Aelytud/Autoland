@@ -3,7 +3,7 @@
 FROM rust:1.100-bookworm AS builder
 WORKDIR /src
 
-# Cache dependency manifests separately from workspace sources
+# Cache crate downloads separately from workspace sources
 COPY Cargo.toml Cargo.lock ./
 COPY crates/eos-config/Cargo.toml crates/eos-config/Cargo.toml
 COPY crates/eos-auth/Cargo.toml crates/eos-auth/Cargo.toml
@@ -11,6 +11,7 @@ COPY crates/eos-authentik/Cargo.toml crates/eos-authentik/Cargo.toml
 COPY crates/eos-health/Cargo.toml crates/eos-health/Cargo.toml
 COPY crates/eos-server/Cargo.toml crates/eos-server/Cargo.toml
 COPY crates/eos-cli/Cargo.toml crates/eos-cli/Cargo.toml
+RUN cargo fetch --locked
 
 COPY crates crates
 RUN cargo build --release --locked --bin eos

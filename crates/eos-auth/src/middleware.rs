@@ -233,11 +233,22 @@ pub async fn auth_middleware(
             resp
         }
         Err(err) => {
+            let should_clear = matches!(err, AuthError::Crypto(_) | AuthError::Unauthenticated(_))
+                && auth.oidc.as_ref().is_some_and(|oidc| {
+                    let jar = CookieJar::from_headers(req.headers());
+                    jar.get(&oidc.cookie_options().name).is_some()
+                });
+            let clear_headers = if should_clear {
+                auth.oidc
+                    .as_ref()
+                    .map(|oidc| clear_chunked_cookie_headers(oidc.cookie_options()))
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let mut resp = err.into_response();
-            if let Some(ref oidc) = auth.oidc {
-                for clear_hdr in clear_chunked_cookie_headers(oidc.cookie_options()) {
-                    resp.headers_mut().append(SET_COOKIE, clear_hdr);
-                }
+            for clear_hdr in clear_headers {
+                resp.headers_mut().append(SET_COOKIE, clear_hdr);
             }
             resp
         }

@@ -48,26 +48,21 @@ const dateLabel = computed(() =>
 </script>
 
 <template>
-  <section class="flex flex-wrap items-end justify-between gap-4 pb-2 border-b border-zinc-800/70">
-    <div class="space-y-1">
-      <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-100">
-        {{ greeting }}, <span class="text-emerald-400">{{ username }}</span>
-      </h1>
-      <p v-if="showStatsSummary" class="text-sm text-zinc-400">
-        {{ appCount }} {{ appCount === 1 ? 'application' : 'applications' }} available
-        <span v-if="probedCount > 0" class="text-zinc-500">
-          · {{ healthyCount }}/{{ probedCount }} healthy
-        </span>
-      </p>
+  <section class="e-greeting">
+    <div>
+      <div style="font-size: 16px; line-height: 24px; font-weight: 500">
+        {{ greeting }}, {{ username }}
+      </div>
+      <div v-if="showStatsSummary" class="u-muted" style="font-size: 13px">
+        <span class="u-num">{{ appCount }}</span> {{ appCount === 1 ? 'application' : 'applications' }} available
+        <template v-if="probedCount > 0">
+          · <span class="u-num">{{ healthyCount }}/{{ probedCount }}</span> healthy
+        </template>
+      </div>
     </div>
-
-    <div class="text-right">
-      <div class="text-2xl font-mono font-semibold tracking-tight text-zinc-100">
-        {{ timeLabel }}
-      </div>
-      <div class="text-xs text-zinc-400">
-        {{ dateLabel }}
-      </div>
+    <div style="text-align: right">
+      <div class="e-greeting-clock">{{ timeLabel }}</div>
+      <div class="u-muted" style="font-size: 13px">{{ dateLabel }}</div>
     </div>
   </section>
 </template>

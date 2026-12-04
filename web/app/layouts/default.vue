@@ -2,43 +2,99 @@
 import type { DensityMode, MeResponse, PortalResponse } from '~/types/eos'
 
 const api = useEosApi()
+const { pushToast } = useToast()
+const { cycleTheme, isDark } = useTheme()
+
 const me = useState<MeResponse | null>('eos-me', () => null)
 const portal = useState<PortalResponse | null>('eos-portal', () => null)
-const paletteOpen = useState<boolean>('eos-palette-open', () => false)
+const selectedGroup = useState<string>('eos-selected-group', () => 'All')
 const refreshing = useState<boolean>('eos-refreshing', () => false)
 const triggerRefresh = useState<(() => Promise<void>) | null>('eos-refresh-fn', () => null)
+const themeModalOpen = useState<boolean>('eos-theme-modal', () => false)
 
 const uid = computed(() => me.value?.principal.uid ?? null)
-const defaultDensity = computed<DensityMode>(() => me.value?.portal.defaultDensity ?? 'grid')
-const { density, toggleDensity } = usePortalPrefs(uid, defaultDensity)
+const defaultDensity = computed<DensityMode>(() => me.value?.portal.defaultDensity ?? 'compact')
+const { pinnedIds, density, toggleDensity } = usePortalPrefs(uid, defaultDensity)
+
+const nowClock = ref('')
+let clockTimer: ReturnType<typeof setInterval> | null = null
+
+function updateClock() {
+  const fmt = me.value?.widgets.clockFormat === '12h'
+  nowClock.value = new Intl.DateTimeFormat(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: fmt
+  }).format(new Date())
+}
+
+onMounted(() => {
+  updateClock()
+  clockTimer = setInterval(updateClock, 15000)
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer) clearInterval(clockTimer)
+})
 
 const healthSummary = computed(() => {
   const apps = portal.value?.apps ?? []
   const healthMap = portal.value?.health ?? {}
   if (!portal.value?.healthEnabled || apps.length === 0) return null
-
   let up = 0
+  let down = 0
   let total = 0
   for (const app of apps) {
     if (app.probeDisabled) continue
     total++
     const st = healthMap[app.id]?.state
     if (st === 'up' || st === 'degraded') up++
+    else if (st === 'down') down++
   }
-  if (total === 0) return null
-  return { up, total, allUp: up === total }
+  return { up, down, total }
 })
 
-const initials = computed(() => {
-  const name = me.value?.principal.username || 'U'
-  return name.slice(0, 2).toUpperCase()
+const railItems = computed(() => [
+  { id: 'portal', icon: 'home', label: 'Applications', active: selectedGroup.value !== 'Pinned' },
+  { id: 'pinned', icon: 'star', label: 'Pinned', active: selectedGroup.value === 'Pinned' }
+])
+
+const statusLeft = computed(() => {
+  const segs: Array<{ text: string; active?: boolean }> = [
+    { text: '1:portal', active: true }
+  ]
+  if (me.value?.widgets.keto.enabled) {
+    segs.push({ text: '2:keto' })
+  }
+  return segs
 })
 
-async function handleRefresh() {
-  if (triggerRefresh.value) {
-    await triggerRefresh.value()
+const statusRight = computed(() => {
+  const segs: Array<{ text: string; tone?: 'success' | 'warning' | 'danger' | 'info' }> = []
+  if (healthSummary.value && healthSummary.value.total > 0) {
+    segs.push({
+      text: `${healthSummary.value.up}/${healthSummary.value.total} up`,
+      tone: healthSummary.value.down > 0 ? 'danger' : 'success'
+    })
   }
-}
+  segs.push({ text: isDark.value ? 'dark' : 'light' })
+  if (nowClock.value) {
+    segs.push({ text: nowClock.value })
+  }
+  return segs
+})
+
+useHotkeys([
+  {
+    combo: 't',
+    label: 'Cycle theme',
+    group: 'General',
+    handler: () => {
+      const next = cycleTheme()
+      pushToast({ title: `Theme: ${next.name}`, detail: next.note })
+    }
+  }
+])
 
 async function handleLogout() {
   try {
@@ -51,178 +107,164 @@ async function handleLogout() {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
-    <!-- Kronos Topbar + Search-Focus Header -->
-    <header class="sticky top-0 z-30 h-16 border-b border-zinc-800/80 bg-zinc-950/85 backdrop-blur-md">
-      <div class="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-        <!-- Brand -->
-        <NuxtLink to="/" class="flex items-center gap-3 shrink-0 group">
-          <div class="size-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 transition-colors group-hover:bg-emerald-500/20">
-            <UIcon name="i-lucide-sunrise" class="size-5" />
-          </div>
-          <div class="hidden sm:block">
-            <div class="font-semibold tracking-tight text-sm text-zinc-100 leading-tight">
-              {{ me?.portal.title || 'Eos' }}
-            </div>
-            <div class="text-[11px] text-zinc-400 leading-tight">
-              {{ me?.portal.subtitle || 'Application Portal' }}
-            </div>
-          </div>
-        </NuxtLink>
-
-        <!-- Search Trigger (Cmd+K) -->
+  <div class="u-app">
+    <aside class="u-rail" aria-label="Primary rail">
+      <NuxtLink to="/" class="u-rail-logo" title="Eos" style="text-decoration: none">
+        <KIcon name="globe" class-name="u-logo" />
+      </NuxtLink>
+      <div class="u-rail-items">
         <button
-          v-if="me"
+          v-for="item in railItems"
+          :key="item.id"
           type="button"
-          class="flex-1 max-w-md h-9 px-3 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-zinc-700 text-zinc-400 hover:text-zinc-200 flex items-center justify-between gap-2 text-sm transition-colors cursor-pointer"
-          @click="paletteOpen = true"
+          :class="['u-rail-item', item.active && 'is-active']"
+          :title="item.label"
+          :aria-label="item.label"
+          @click="selectedGroup = item.id === 'pinned' ? 'Pinned' : 'All'"
         >
-          <span class="flex items-center gap-2 truncate">
-            <UIcon name="i-lucide-search" class="size-4 text-zinc-500 shrink-0" />
-            <span class="truncate">Search apps, groups, tags...</span>
-          </span>
-          <span class="hidden sm:flex items-center gap-1 shrink-0">
-            <UKbd size="sm">⌘K</UKbd>
-          </span>
+          <KIcon :name="item.icon" />
         </button>
-        <div v-else class="flex-1" />
+      </div>
+      <div class="u-rail-foot">
+        <button
+          type="button"
+          class="u-rail-item"
+          title="Appearance"
+          aria-label="Appearance"
+          @click="themeModalOpen = true"
+        >
+          <KIcon name="settings" />
+        </button>
+      </div>
+    </aside>
 
-        <!-- Right Controls -->
-        <div class="flex items-center gap-2 shrink-0">
-          <UBadge
-            v-if="healthSummary"
-            :color="healthSummary.allUp ? 'success' : 'warning'"
-            variant="soft"
-            size="sm"
-            class="hidden md:inline-flex items-center gap-1.5"
+    <aside class="u-sidebar" aria-label="Portal navigation">
+      <div class="u-sidebar-head">
+        <button type="button" class="u-switcher" @click="openCommandMenu()">
+          <span class="u-switcher-title">{{ me?.portal.title || 'Eos' }}</span>
+          <span class="u-switcher-sub">{{ me?.portal.subtitle || 'Application Portal' }}</span>
+        </button>
+      </div>
+
+      <div class="u-sidebar-body">
+        <div class="u-nav-group">
+          <div class="u-nav-title">Views</div>
+          <button
+            type="button"
+            :class="['u-nav-item', selectedGroup === 'All' && 'is-active']"
+            @click="selectedGroup = 'All'"
           >
-            <span
-              class="size-1.5 rounded-full"
-              :class="healthSummary.allUp ? 'bg-emerald-400' : 'bg-amber-400'"
-            />
-            {{ healthSummary.up }}/{{ healthSummary.total }} online
-          </UBadge>
+            <span class="u-nav-label">All applications</span>
+            <span class="u-nav-count">{{ portal?.apps.length ?? 0 }}</span>
+          </button>
+          <button
+            v-if="pinnedIds.length > 0"
+            type="button"
+            :class="['u-nav-item', selectedGroup === 'Pinned' && 'is-active']"
+            @click="selectedGroup = 'Pinned'"
+          >
+            <span class="u-nav-label">Pinned</span>
+            <span class="u-nav-count">{{ pinnedIds.length }}</span>
+          </button>
+        </div>
 
-          <UTooltip v-if="me" :text="density === 'grid' ? 'Switch to Compact view' : 'Switch to Grid view'">
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              :icon="density === 'grid' ? 'i-lucide-list' : 'i-lucide-layout-grid'"
-              aria-label="Toggle layout density"
-              @click="toggleDensity"
-            />
-          </UTooltip>
+        <div v-if="(portal?.groups.length ?? 0) > 0" class="u-nav-group">
+          <div class="u-nav-title">Groups</div>
+          <button
+            v-for="grp in portal?.groups ?? []"
+            :key="grp.name"
+            type="button"
+            :class="['u-nav-item', selectedGroup === grp.name && 'is-active']"
+            @click="selectedGroup = grp.name"
+          >
+            <span class="u-nav-label">{{ grp.title }}</span>
+          </button>
+        </div>
 
-          <UTooltip v-if="me" text="Refresh catalog from Authentik">
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-refresh-cw"
-              :loading="refreshing"
-              aria-label="Refresh applications"
-              @click="handleRefresh"
-            />
-          </UTooltip>
-
-          <!-- User Profile Popover -->
-          <UPopover v-if="me" :content="{ align: 'end', sideOffset: 8 }">
-            <button
-              type="button"
-              class="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-lg border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800/80 transition-colors cursor-pointer"
-            >
-              <span class="size-6 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-center">
-                {{ initials }}
-              </span>
-              <span class="hidden sm:inline text-xs font-medium text-zinc-200 max-w-28 truncate">
-                {{ me.principal.username }}
-              </span>
-              <UIcon name="i-lucide-chevron-down" class="size-3.5 text-zinc-500" />
-            </button>
-
-            <template #content>
-              <div class="w-72 p-4 bg-zinc-900 border border-zinc-800 rounded-xl shadow-xl space-y-3">
-                <div class="space-y-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-sm font-semibold text-zinc-100 truncate">
-                      {{ me.principal.username }}
-                    </span>
-                    <UBadge v-if="me.principal.isAdmin" color="primary" variant="soft" size="xs">
-                      Admin
-                    </UBadge>
-                  </div>
-                  <p v-if="me.principal.email" class="text-xs text-zinc-400 truncate">
-                    {{ me.principal.email }}
-                  </p>
-                </div>
-
-                <div v-if="me.principal.groups.length" class="flex flex-wrap gap-1 pt-1 border-t border-zinc-800/80">
-                  <UBadge
-                    v-for="group in me.principal.groups"
-                    :key="group"
-                    color="neutral"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{ group }}
-                  </UBadge>
-                </div>
-
-                <div class="space-y-1 pt-1 border-t border-zinc-800/80">
-                  <UButton
-                    v-if="me.portal.authentikUserSettingsUrl"
-                    :to="me.portal.authentikUserSettingsUrl"
-                    target="_blank"
-                    external
-                    block
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-user-cog"
-                    class="justify-start"
-                  >
-                    Authentik User Settings
-                  </UButton>
-                  <UButton
-                    v-if="me.portal.authentikAdminUrl"
-                    :to="me.portal.authentikAdminUrl"
-                    target="_blank"
-                    external
-                    block
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-shield"
-                    class="justify-start"
-                  >
-                    Authentik Admin Console
-                  </UButton>
-                  <UButton
-                    v-if="me.authMode === 'oidc'"
-                    block
-                    size="xs"
-                    color="error"
-                    variant="ghost"
-                    icon="i-lucide-log-out"
-                    class="justify-start"
-                    @click="handleLogout"
-                  >
-                    Sign out
-                  </UButton>
-                </div>
-              </div>
-            </template>
-          </UPopover>
+        <div v-if="me" class="u-nav-group">
+          <div class="u-nav-title">Layout</div>
+          <button type="button" class="u-nav-item" @click="toggleDensity">
+            <span class="u-nav-label">
+              {{ density === 'compact' ? 'Table view' : 'Grid view' }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="u-nav-item"
+            :disabled="refreshing"
+            @click="triggerRefresh?.()"
+          >
+            <span class="u-nav-label">{{ refreshing ? 'Refreshing…' : 'Refresh catalog' }}</span>
+          </button>
         </div>
       </div>
-    </header>
 
-    <!-- Main Portal Container -->
-    <main class="flex-1 min-w-0">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        <slot />
+      <div class="u-sidebar-foot">
+        <div v-if="me" class="u-user">
+          <div class="u-user-main">
+            <div class="u-user-name">{{ me.principal.username }}</div>
+            <div class="u-user-sub">{{ me.principal.email || me.authMode }}</div>
+          </div>
+          <div style="display: flex; gap: 4px">
+            <KButton
+              variant="ghost"
+              size="sm"
+              icon="settings"
+              title="Themes"
+              @click="themeModalOpen = true"
+            />
+            <KButton
+              v-if="me.authMode === 'oidc'"
+              variant="ghost"
+              size="sm"
+              icon="logout"
+              title="Sign out"
+              @click="handleLogout"
+            />
+          </div>
+        </div>
       </div>
+    </aside>
+
+    <main class="u-main">
+      <slot />
     </main>
+
+    <KStatusLine
+      session="eos"
+      :left="statusLeft"
+      :right="statusRight"
+    />
   </div>
+
+  <KDialog :open="themeModalOpen" title="Appearance" description="Select a Kronos color theme." wide @close="themeModalOpen = false">
+    <div class="e-theme-popover">
+      <KThemePicker />
+      <div v-if="me?.portal.authentikUserSettingsUrl || me?.portal.authentikAdminUrl" style="display: flex; gap: 8px; flex-wrap: wrap">
+        <a
+          v-if="me?.portal.authentikUserSettingsUrl"
+          :href="me.portal.authentikUserSettingsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="u-btn u-btn-secondary u-btn-sm"
+          style="text-decoration: none"
+        >
+          Authentik user settings
+        </a>
+        <a
+          v-if="me?.portal.authentikAdminUrl"
+          :href="me.portal.authentikAdminUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="u-btn u-btn-secondary u-btn-sm"
+          style="text-decoration: none"
+        >
+          Authentik admin console
+        </a>
+      </div>
+    </div>
+    <template #footer>
+      <KButton variant="ghost" @click="themeModalOpen = false">Close</KButton>
+    </template>
+  </KDialog>
 </template>

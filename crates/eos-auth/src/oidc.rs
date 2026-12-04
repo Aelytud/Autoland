@@ -299,9 +299,12 @@ impl OidcAuthenticator {
                     "cross-origin logout rejected (referer '{referer_str}' != '{expected}')"
                 )));
             }
+            return Ok(());
         }
 
-        Ok(())
+        Err(AuthError::Forbidden(
+            "missing Origin or Referer header on logout".to_string(),
+        ))
     }
 
     fn expected_origin(&self, headers: &HeaderMap) -> Option<String> {

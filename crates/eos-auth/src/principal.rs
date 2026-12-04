@@ -61,10 +61,8 @@ impl IntoResponse for AuthError {
         };
 
         let body = serde_json::json!({
-            "error": {
-                "code": code,
-                "message": self.to_string(),
-            }
+            "error": code,
+            "message": self.to_string(),
         });
 
         (status, Json(body)).into_response()

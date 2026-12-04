@@ -1,4 +1,8 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
 use axum::extract::FromRef;
+use dashmap::DashMap;
 use eos_auth::Authenticator;
 use eos_authentik::{AuthentikClient, IconProxy};
 use eos_config::{AppConfig, ConfigStore};
@@ -19,6 +23,8 @@ pub struct AppState {
     pub health: HealthRegistry,
     pub keto: KetoClient,
     pub rate_limiter: UserRateLimiter,
+    pub sse_per_user: Arc<DashMap<String, usize>>,
+    pub sse_total: Arc<AtomicUsize>,
     pub metrics_handle: PrometheusHandle,
 }
 
@@ -42,6 +48,8 @@ impl AppState {
             health,
             keto: KetoClient::new(),
             rate_limiter: UserRateLimiter::new(),
+            sse_per_user: Arc::new(DashMap::new()),
+            sse_total: Arc::new(AtomicUsize::new(0)),
             metrics_handle,
         })
     }

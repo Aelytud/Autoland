@@ -65,6 +65,14 @@ data:
         emailHeader: {{ .Values.auth.trustedProxy.emailHeader | quote }}
         groupsHeader: {{ .Values.auth.trustedProxy.groupsHeader | quote }}
         groupsSeparator: {{ .Values.auth.trustedProxy.groupsSeparator | quote }}
+      {{- if eq .Values.auth.mode "dev" }}
+      dev:
+        username: {{ .Values.auth.dev.username | quote }}
+        uid: {{ .Values.auth.dev.uid | quote }}
+        email: {{ .Values.auth.dev.email | quote }}
+        groups:
+          {{- toYaml .Values.auth.dev.groups | nindent 10 }}
+      {{- end }}
     authentik:
       internalUrl: {{ .Values.authentik.internalUrl | quote }}
       publicUrl: {{ .Values.authentik.publicUrl | quote }}

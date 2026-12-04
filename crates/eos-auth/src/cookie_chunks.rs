@@ -152,9 +152,6 @@ fn build_chunked_cookies(
             format!("{SINGLE_PREFIX}{value}"),
             opts.max_age_secs,
         ));
-        for idx in 0..MAX_COOKIE_CHUNKS {
-            out.push(opts.build_removal(format!("{}.{idx}", opts.name)));
-        }
         return Ok(out);
     }
 

@@ -4,11 +4,11 @@ export function extractErrorMessage(err: unknown): string {
   if (err && typeof err === 'object') {
     const rec = err as Record<string, unknown>
     const data = rec.data as Record<string, unknown> | undefined
+    if (data && typeof data.message === 'string') return data.message
     if (data && typeof data.error === 'object' && data.error !== null) {
       const inner = data.error as Record<string, unknown>
       if (typeof inner.message === 'string') return inner.message
     }
-    if (data && typeof data.message === 'string') return data.message
     if (typeof rec.message === 'string') return rec.message
   }
   return 'An unexpected error occurred'

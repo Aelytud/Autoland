@@ -62,9 +62,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
       - name: Lint chart
-        run: helm lint --strict deploy/charts/eos
+        run: helm lint --strict deploy/charts/eos --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key
       - name: Render default templates
-        run: helm template eos deploy/charts/eos > /dev/null
+        run: helm template eos deploy/charts/eos --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key > /dev/null
       - name: Render OIDC with existingSecret, Ingress, NetPol & ServiceMonitor
         run: >
           helm template eos deploy/charts/eos

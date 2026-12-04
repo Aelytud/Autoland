@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::convert::Infallible;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -9,12 +11,13 @@ use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
+use dashmap::DashMap;
 use eos_auth::{AuthError, AuthUser, AuthenticatedUser, Principal};
 use eos_authentik::{AuthentikError, MergedCatalog, PortalApp, PortalGroup, merge_portal_catalog};
 use eos_config::{AuthMode, ClockFormat, DensityMode, KetoWidgetMode};
 use eos_health::{ProbeTarget, TargetHealth};
 use futures::stream;
-use metrics::counter;
+use metrics::{counter, gauge};
 use serde::{Deserialize, Serialize};
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::BroadcastStream;
@@ -58,7 +61,8 @@ impl IntoResponse for ApiError {
                 (
                     code,
                     Json(serde_json::json!({
-                        "error": { "code": "icon_error", "message": message }
+                        "error": "icon_error",
+                        "message": message
                     })),
                 )
                     .into_response()
@@ -66,14 +70,16 @@ impl IntoResponse for ApiError {
             Self::Authentik(err) => (
                 StatusCode::BAD_GATEWAY,
                 Json(serde_json::json!({
-                    "error": { "code": "authentik_error", "message": err.to_string() }
+                    "error": "authentik_error",
+                    "message": err.to_string()
                 })),
             )
                 .into_response(),
             Self::NotFound(msg) => (
                 StatusCode::NOT_FOUND,
                 Json(serde_json::json!({
-                    "error": { "code": "not_found", "message": msg }
+                    "error": "not_found",
+                    "message": msg
                 })),
             )
                 .into_response(),
@@ -81,10 +87,8 @@ impl IntoResponse for ApiError {
                 let mut resp = (
                     StatusCode::TOO_MANY_REQUESTS,
                     Json(serde_json::json!({
-                        "error": {
-                            "code": "rate_limited",
-                            "message": format!("rate limit exceeded; retry in {retry_after}s")
-                        }
+                        "error": "rate_limited",
+                        "message": format!("rate limit exceeded; retry in {retry_after}s")
                     })),
                 )
                     .into_response();
@@ -319,11 +323,52 @@ pub async fn get_status(
     Ok(Json(state.health.snapshot_for_ids(&allowed_ids)))
 }
 
+const MAX_SSE_PER_USER: usize = 5;
+
+struct SseClientGuard {
+    uid: String,
+    per_user: Arc<DashMap<String, usize>>,
+    total: Arc<AtomicUsize>,
+}
+
+impl Drop for SseClientGuard {
+    fn drop(&mut self) {
+        if let Some(mut count) = self.per_user.get_mut(&self.uid) {
+            if *count <= 1 {
+                drop(count);
+                self.per_user.remove(&self.uid);
+            } else {
+                *count -= 1;
+            }
+        }
+        let active = self.total.fetch_sub(1, Ordering::Relaxed).saturating_sub(1);
+        gauge!("eos_sse_active_clients").set(active as f64);
+    }
+}
+
 /// `GET /api/v1/status/events` – Real-time SSE stream of health status updates filtered strictly per user.
 pub async fn sse_status_events(
     State(state): State<AppState>,
     AuthUser(user): AuthUser,
 ) -> Result<Response, ApiError> {
+    {
+        let mut count = state
+            .sse_per_user
+            .entry(user.principal.uid.clone())
+            .or_insert(0);
+        if *count >= MAX_SSE_PER_USER {
+            return Err(ApiError::RateLimited { retry_after: 5 });
+        }
+        *count += 1;
+    }
+    let active = state.sse_total.fetch_add(1, Ordering::Relaxed) + 1;
+    gauge!("eos_sse_active_clients").set(active as f64);
+    let guard = Arc::new(SseClientGuard {
+        uid: user.principal.uid.clone(),
+        per_user: state.sse_per_user.clone(),
+        total: state.sse_total.clone(),
+    });
+
     let merged = resolve_user_catalog(&state, &user, false).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
     let cfg = state.config_store.current();
@@ -342,13 +387,16 @@ pub async fn sse_status_events(
     };
 
     let rx = state.health.subscribe();
-    let updates = BroadcastStream::new(rx).filter_map(move |item| match item {
-        Ok(update) if allowed_ids.contains(&update.id) => Event::default()
-            .event("update")
-            .json_data(&update)
-            .ok()
-            .map(Ok),
-        _ => None,
+    let updates = BroadcastStream::new(rx).filter_map(move |item| {
+        let _keep = &guard;
+        match item {
+            Ok(update) if allowed_ids.contains(&update.id) => Event::default()
+                .event("update")
+                .json_data(&update)
+                .ok()
+                .map(Ok),
+            _ => None,
+        }
     });
 
     let stream = stream::once(async move { Ok::<Event, Infallible>(initial_event) }).chain(updates);

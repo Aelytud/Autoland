@@ -6,7 +6,8 @@ pub mod state;
 
 use std::net::SocketAddr;
 
-use axum::http::Method;
+use axum::http::header::{X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS};
+use axum::http::{HeaderName, HeaderValue, Method};
 use axum::routing::get;
 use axum::{Router, middleware};
 use eos_auth::auth_middleware;
@@ -14,6 +15,7 @@ use eos_config::AppConfig;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tracing::info;
 
@@ -46,6 +48,18 @@ pub fn build_router(state: AppState) -> Router {
         .merge(protected_api)
         .with_state(state)
         .merge(auth_routes)
+        .layer(SetResponseHeaderLayer::if_not_present(
+            X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("referrer-policy"),
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        ))
         .layer(middleware::from_fn(metrics::http_metrics_middleware))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
