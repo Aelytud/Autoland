@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import type { DensityMode, MeResponse, PortalResponse } from '~/types/eos'
+import type { DensityMode, MeResponse, PortalResponse } from '~/types/autoland'
 
-const api = useEosApi()
+const api = useAutolandApi()
 const { pushToast } = useToast()
 const { cycleTheme, isDark } = useTheme()
 
-const me = useState<MeResponse | null>('eos-me', () => null)
-const portal = useState<PortalResponse | null>('eos-portal', () => null)
-const selectedGroup = useState<string>('eos-selected-group', () => 'All')
-const refreshing = useState<boolean>('eos-refreshing', () => false)
-const triggerRefresh = useState<(() => Promise<void>) | null>('eos-refresh-fn', () => null)
-const themeModalOpen = useState<boolean>('eos-theme-modal', () => false)
+const me = useState<MeResponse | null>('autoland-me', () => null)
+const portal = useState<PortalResponse | null>('autoland-portal', () => null)
+const selectedGroup = useState<string>('autoland-selected-group', () => 'All')
+const refreshing = useState<boolean>('autoland-refreshing', () => false)
+const triggerRefresh = useState<(() => Promise<void>) | null>('autoland-refresh-fn', () => null)
+const themeModalOpen = useState<boolean>('autoland-theme-modal', () => false)
 
 const uid = computed(() => me.value?.principal.uid ?? null)
 const defaultDensity = computed<DensityMode>(() => me.value?.portal.defaultDensity ?? 'compact')
@@ -109,7 +109,7 @@ async function handleLogout() {
 <template>
   <div class="u-app">
     <aside class="u-rail" aria-label="Primary rail">
-      <NuxtLink to="/" class="u-rail-logo" title="Eos" style="text-decoration: none">
+      <NuxtLink to="/" class="u-rail-logo" title="Autoland" style="text-decoration: none">
         <KIcon name="globe" class-name="u-logo" />
       </NuxtLink>
       <div class="u-rail-items">
@@ -141,7 +141,7 @@ async function handleLogout() {
     <aside class="u-sidebar" aria-label="Portal navigation">
       <div class="u-sidebar-head">
         <button type="button" class="u-switcher" @click="openCommandMenu()">
-          <span class="u-switcher-title">{{ me?.portal.title || 'Eos' }}</span>
+          <span class="u-switcher-title">{{ me?.portal.title || 'Autoland' }}</span>
           <span class="u-switcher-sub">{{ me?.portal.subtitle || 'Application Portal' }}</span>
         </button>
       </div>
@@ -231,7 +231,7 @@ async function handleLogout() {
     </main>
 
     <KStatusLine
-      session="eos"
+      session="autoland"
       :left="statusLeft"
       :right="statusRight"
     />

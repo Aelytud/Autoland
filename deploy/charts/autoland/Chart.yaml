@@ -1,0 +1,17 @@
+apiVersion: v2
+name: autoland
+description: Zero-database Kubernetes-native application portal powered by Authentik
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/Aelytud/Autoland
+sources:
+  - https://github.com/Aelytud/Autoland
+keywords:
+  - authentik
+  - portal
+  - dashboard
+  - homelab
+  - zero-trust
+maintainers:
+  - name: Aelytud

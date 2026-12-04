@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import type { DensityMode, MeResponse, PortalApp, PortalResponse, TargetHealth } from '~/types/eos'
-import { extractErrorMessage, isUnauthorizedError } from '~/composables/useEosApi'
+import type { DensityMode, MeResponse, PortalApp, PortalResponse, TargetHealth } from '~/types/autoland'
+import { extractErrorMessage, isUnauthorizedError } from '~/composables/useAutolandApi'
 
-const api = useEosApi()
+const api = useAutolandApi()
 const { pushToast } = useToast()
 const { isDark } = useTheme()
 
-const me = useState<MeResponse | null>('eos-me', () => null)
-const portal = useState<PortalResponse | null>('eos-portal', () => null)
-const selectedGroup = useState<string>('eos-selected-group', () => 'All')
-const refreshing = useState<boolean>('eos-refreshing', () => false)
-const triggerRefresh = useState<(() => Promise<void>) | null>('eos-refresh-fn', () => null)
-const themeModalOpen = useState<boolean>('eos-theme-modal', () => false)
+const me = useState<MeResponse | null>('autoland-me', () => null)
+const portal = useState<PortalResponse | null>('autoland-portal', () => null)
+const selectedGroup = useState<string>('autoland-selected-group', () => 'All')
+const refreshing = useState<boolean>('autoland-refreshing', () => false)
+const triggerRefresh = useState<(() => Promise<void>) | null>('autoland-refresh-fn', () => null)
+const themeModalOpen = useState<boolean>('autoland-theme-modal', () => false)
 
 const loading = ref(true)
 const authRequired = ref(false)
@@ -300,7 +300,7 @@ useHotkeys([
     <!-- Unauthenticated Sign-In Gate -->
     <div v-if="authRequired" class="e-auth-gate">
       <KPageHeader
-        title="Sign in to Eos"
+        title="Sign in to Autoland"
         description="Authenticate with Authentik to access your authorized applications."
       />
       <div class="u-main-body" style="padding-left: 0; padding-right: 0">

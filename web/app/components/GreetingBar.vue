@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClockFormat } from '~/types/eos'
+import type { ClockFormat } from '~/types/autoland'
 
 const props = defineProps<{
   username: string

@@ -5,21 +5,21 @@ WORKDIR /src
 
 # Cache crate downloads separately from workspace sources
 COPY Cargo.toml Cargo.lock ./
-COPY crates/eos-config/Cargo.toml crates/eos-config/Cargo.toml
-COPY crates/eos-auth/Cargo.toml crates/eos-auth/Cargo.toml
-COPY crates/eos-authentik/Cargo.toml crates/eos-authentik/Cargo.toml
-COPY crates/eos-health/Cargo.toml crates/eos-health/Cargo.toml
-COPY crates/eos-server/Cargo.toml crates/eos-server/Cargo.toml
-COPY crates/eos-cli/Cargo.toml crates/eos-cli/Cargo.toml
+COPY crates/autoland-config/Cargo.toml crates/autoland-config/Cargo.toml
+COPY crates/autoland-auth/Cargo.toml crates/autoland-auth/Cargo.toml
+COPY crates/autoland-authentik/Cargo.toml crates/autoland-authentik/Cargo.toml
+COPY crates/autoland-health/Cargo.toml crates/autoland-health/Cargo.toml
+COPY crates/autoland-server/Cargo.toml crates/autoland-server/Cargo.toml
+COPY crates/autoland-cli/Cargo.toml crates/autoland-cli/Cargo.toml
 RUN cargo fetch --locked
 
 COPY crates crates
-RUN cargo build --release --locked --bin eos
+RUN cargo build --release --locked --bin autoland
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 WORKDIR /app
-COPY --from=builder /src/target/release/eos /usr/local/bin/eos
+COPY --from=builder /src/target/release/autoland /usr/local/bin/autoland
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/eos"]
-CMD ["serve", "--config", "/etc/eos/eos.yaml"]
+ENTRYPOINT ["/usr/local/bin/autoland"]
+CMD ["serve", "--config", "/etc/autoland/autoland.yaml"]

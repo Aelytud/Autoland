@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PortalApp, TargetHealth } from '~/types/eos'
+import type { PortalApp, TargetHealth } from '~/types/autoland'
 
 const props = defineProps<{
   app: PortalApp

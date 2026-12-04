@@ -1,0 +1,343 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use autoland_auth::{AuthenticatedUser, OidcTokens, Principal};
+use autoland_authentik::{
+    AppSource, AuthentikClient, AuthentikError, IconProxy, merge_portal_catalog,
+};
+use autoland_config::{AppConfig, AppOverride, AuthMode, BookmarkConfig, OverridesConfig};
+use axum::extract::{Path, Query};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::net::TcpListener;
+
+#[derive(Deserialize)]
+struct AppsQuery {
+    page: Option<u64>,
+    superuser_full_list: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct UsersQuery {
+    username: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CheckQuery {
+    for_user: Option<u64>,
+}
+
+async fn spawn_mock_authentik() -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = Arc::clone(&calls);
+
+    let app = Router::new()
+        .route(
+            "/api/v3/core/users/",
+            get(|Query(q): Query<UsersQuery>| async move {
+                let uname = q.username.unwrap_or_default();
+                if uname == "alice" {
+                    Json(json!({ "results": [{ "pk": 101, "username": "alice" }] }))
+                } else {
+                    Json(json!({ "results": [{ "pk": 202, "username": uname }] }))
+                }
+            }),
+        )
+        .route(
+            "/api/v3/core/applications/",
+            get(move |headers: HeaderMap, Query(q): Query<AppsQuery>| {
+                let calls = Arc::clone(&calls_ref);
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    let bearer = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    let page = q.page.unwrap_or(1);
+                    if bearer == "Bearer user-oidc-token" && q.superuser_full_list != Some(true) {
+                        if page == 1 {
+                            return Json(json!({
+                                "pagination": { "current": 1, "next": 2, "total_pages": 2 },
+                                "results": [{
+                                    "pk": "1",
+                                    "name": "Keto",
+                                    "slug": "keto",
+                                    "group": "Platform",
+                                    "launch_url": "https://keto.example.com",
+                                    "open_in_new_tab": true,
+                                    "meta_icon": "/media/icons/keto-%(theme)s.svg",
+                                    "meta_description": "Workspaces",
+                                    "meta_publisher": "Aelytud"
+                                }]
+                            }));
+                        }
+                        return Json(json!({
+                            "pagination": { "current": 2, "next": 0, "total_pages": 2 },
+                            "results": [{
+                                "pk": "2",
+                                "name": "Autoland",
+                                "slug": "autoland",
+                                "group": "Platform",
+                                "launch_url": "https://autoland.example.com",
+                                "open_in_new_tab": false,
+                                "meta_icon": null,
+                                "meta_description": "",
+                                "meta_publisher": ""
+                            }]
+                        }));
+                    }
+
+                    // Superuser list for trusted-proxy test
+                    Json(json!({
+                        "pagination": { "current": 1, "next": 0, "total_pages": 1 },
+                        "results": [
+                            {
+                                "pk": "1",
+                                "name": "Immich",
+                                "slug": "immich",
+                                "group": "Media",
+                                "launch_url": "https://photos.example.com?u=%(username)s",
+                                "open_in_new_tab": true,
+                                "meta_icon": "/media/icons/immich.png",
+                                "meta_description": "Photos",
+                                "meta_publisher": "Immich"
+                            },
+                            {
+                                "pk": "2",
+                                "name": "Admin Panel",
+                                "slug": "admin-panel",
+                                "group": "Platform",
+                                "launch_url": "https://admin.example.com",
+                                "open_in_new_tab": true,
+                                "meta_icon": null,
+                                "meta_description": "Restricted",
+                                "meta_publisher": ""
+                            }
+                        ]
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/api/v3/core/applications/{slug}/check_access/",
+            get(
+                |Path(slug): Path<String>, Query(q): Query<CheckQuery>| async move {
+                    let passing = !(slug == "admin-panel" && q.for_user != Some(101));
+                    Json(json!({ "passing": passing, "messages": [] }))
+                },
+            ),
+        )
+        .route(
+            "/media/icons/keto-dark.svg",
+            get(|| async {
+                (
+                    [(CONTENT_TYPE, "image/svg+xml")],
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+                )
+            }),
+        )
+        .route(
+            "/media/icons/huge.png",
+            get(|| async { ([(CONTENT_TYPE, "image/png")], vec![1_u8; 600_000]) }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}"), calls, handle)
+}
+
+#[tokio::test]
+async fn oidc_catalog_pagination_overlay_and_rbac_bookmarks() {
+    let (base_url, _calls, handle) = spawn_mock_authentik().await;
+
+    let mut cfg = AppConfig::default();
+    cfg.auth.mode = AuthMode::Oidc;
+    cfg.authentik.internal_url = base_url;
+    cfg.overrides = OverridesConfig {
+        hidden_slugs: vec!["autoland".to_string()],
+        group_order: vec!["Infrastructure".to_string(), "Platform".to_string()],
+        apps: BTreeMap::from([(
+            "keto".to_string(),
+            AppOverride {
+                badge: Some("Core".to_string()),
+                tags: vec!["selkies".to_string()],
+                ..AppOverride::default()
+            },
+        )]),
+        ..OverridesConfig::default()
+    };
+    cfg.bookmarks = vec![
+        BookmarkConfig {
+            id: "proxmox".to_string(),
+            name: "Proxmox".to_string(),
+            group: "Infrastructure".to_string(),
+            url: "https://pve.example.com".to_string(),
+            allowed_groups: vec!["admins".to_string()],
+            ..BookmarkConfig::default()
+        },
+        BookmarkConfig {
+            id: "docs".to_string(),
+            name: "Homelab Docs".to_string(),
+            group: "Platform".to_string(),
+            url: "https://docs.example.com".to_string(),
+            allowed_groups: vec![],
+            ..BookmarkConfig::default()
+        },
+    ];
+
+    let client = AuthentikClient::new(5000).unwrap();
+    let user = AuthenticatedUser {
+        principal: Principal {
+            uid: "u-1".to_string(),
+            username: "bob".to_string(),
+            email: Some("bob@example.com".to_string()),
+            groups: vec!["users".to_string()],
+            is_admin: false,
+        },
+        oidc_tokens: Some(OidcTokens {
+            access_token: "user-oidc-token".to_string(),
+            refresh_token: None,
+            expires_at: 9_999_999_999,
+        }),
+        auth_mode: AuthMode::Oidc,
+    };
+
+    let raw_apps = client
+        .fetch_user_applications(&user, &cfg, false)
+        .await
+        .unwrap();
+    // Pagination fetched keto + autoland
+    assert_eq!(raw_apps.len(), 2);
+
+    let merged = merge_portal_catalog(raw_apps, &user.principal, &cfg);
+    // `autoland` hidden, `proxmox` excluded because user lacks `admins`
+    let slugs: Vec<&str> = merged.apps.iter().map(|a| a.slug.as_str()).collect();
+    assert_eq!(slugs, vec!["docs", "keto"]);
+    assert_eq!(merged.apps[0].source, AppSource::Bookmark);
+    assert_eq!(merged.apps[1].badge.as_deref(), Some("Core"));
+    assert_eq!(
+        merged.apps[1].icon_url.as_deref(),
+        Some("/api/v1/icons/keto")
+    );
+    assert_eq!(
+        merged.icon_sources.get("keto").map(String::as_str),
+        Some("/media/icons/keto-%(theme)s.svg")
+    );
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn trusted_proxy_check_access_filters_per_user_and_supports_cache_refresh() {
+    let (base_url, calls, handle) = spawn_mock_authentik().await;
+
+    let mut cfg = AppConfig::default();
+    cfg.auth.mode = AuthMode::TrustedProxy;
+    cfg.authentik.internal_url = base_url;
+    cfg.authentik.api_token = Some("ro-service-token".to_string());
+    cfg.authentik.catalog_cache_ttl_secs = 60;
+    cfg.authentik.user_access_cache_ttl_secs = 30;
+
+    let client = AuthentikClient::new(5000).unwrap();
+    let bob = AuthenticatedUser {
+        principal: Principal {
+            uid: "202".to_string(),
+            username: "bob".to_string(),
+            email: None,
+            groups: vec!["users".to_string()],
+            is_admin: false,
+        },
+        oidc_tokens: None,
+        auth_mode: AuthMode::TrustedProxy,
+    };
+
+    let bob_apps = client
+        .fetch_user_applications(&bob, &cfg, false)
+        .await
+        .unwrap();
+    assert_eq!(bob_apps.len(), 1);
+    assert_eq!(bob_apps[0].slug, "immich");
+    assert_eq!(
+        bob_apps[0].launch_url.as_deref(),
+        Some("https://photos.example.com?u=bob")
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Cached second call does not hit Authentik list endpoint
+    let _ = client
+        .fetch_user_applications(&bob, &cfg, false)
+        .await
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Forced refresh bypasses cache
+    let _ = client
+        .fetch_user_applications(&bob, &cfg, true)
+        .await
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // Admin user `alice` (pk 101) sees both Immich and Admin Panel
+    let alice = AuthenticatedUser {
+        principal: Principal {
+            uid: "101".to_string(),
+            username: "alice".to_string(),
+            email: None,
+            groups: vec!["admins".to_string()],
+            is_admin: true,
+        },
+        oidc_tokens: None,
+        auth_mode: AuthMode::TrustedProxy,
+    };
+    let alice_apps = client
+        .fetch_user_applications(&alice, &cfg, false)
+        .await
+        .unwrap();
+    assert_eq!(alice_apps.len(), 2);
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn icon_proxy_validates_origin_size_theme_and_svg_flag() {
+    let (base_url, _calls, handle) = spawn_mock_authentik().await;
+    let mut cfg = AppConfig::default();
+    cfg.authentik.internal_url = base_url;
+
+    let proxy = IconProxy::new(5000).unwrap();
+
+    // Resolves theme placeholder + flags SVG for CSP sandboxing
+    let svg = proxy
+        .fetch_icon("/media/icons/keto-%(theme)s.svg", "dark", &cfg)
+        .await
+        .unwrap();
+    assert!(svg.is_svg);
+    assert_eq!(svg.content_type, "image/svg+xml");
+
+    // Rejects external origin when allowExternalHosts is false
+    let err = proxy
+        .fetch_icon("https://evil.example.com/icon.png", "dark", &cfg)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AuthentikError::Icon { status: 403, .. }));
+
+    // Rejects oversized body (>512 KiB)
+    let err = proxy
+        .fetch_icon("/media/icons/huge.png", "dark", &cfg)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        AuthentikError::Icon { status, .. } if status == StatusCode::PAYLOAD_TOO_LARGE.as_u16()
+    ));
+
+    handle.abort();
+}

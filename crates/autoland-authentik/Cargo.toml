@@ -1,0 +1,27 @@
+[package]
+name = "autoland-authentik"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Authentik v3 Applications API client, YAML overlay merger, and hardened icon proxy for Autoland"
+
+[dependencies]
+chrono.workspace = true
+dashmap.workspace = true
+autoland-auth.workspace = true
+autoland-config.workspace = true
+autoland-health.workspace = true
+futures.workspace = true
+metrics.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

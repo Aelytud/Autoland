@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { KetoWidgetMetaDto, KetoWidgetResponse, KetoWorkspaceSummary } from '~/types/eos'
+import type { KetoWidgetMetaDto, KetoWidgetResponse, KetoWorkspaceSummary } from '~/types/autoland'
 
 const props = defineProps<{
   meta: KetoWidgetMetaDto
 }>()
 
-const api = useEosApi()
+const api = useAutolandApi()
 const widget = ref<KetoWidgetResponse | null>(null)
 
 async function loadKeto() {

@@ -5,7 +5,7 @@ export default defineNuxtConfig({
     compatibilityVersion: 4
   },
   ssr: false,
-  css: ['~/assets/css/eos.css'],
+  css: ['~/assets/css/autoland.css'],
   typescript: {
     strict: true
   },
@@ -17,7 +17,7 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      title: 'Eos',
+      title: 'Autoland',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         {

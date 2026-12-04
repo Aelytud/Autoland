@@ -1,0 +1,10 @@
+Autoland has been deployed to namespace '{{ .Release.Namespace }}'.
+
+Auth mode:   {{ .Values.auth.mode }}
+Portal URL:  {{ .Values.server.publicUrl }}
+Health API:  enabled={{ .Values.health.enabled }} (interval={{ .Values.health.intervalSecs }}s)
+Keto widget: enabled={{ .Values.widgets.keto.enabled }} (mode={{ .Values.widgets.keto.mode }})
+
+Verify rollout:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "autoland.fullname" . }}-server
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "autoland.fullname" . }}-web

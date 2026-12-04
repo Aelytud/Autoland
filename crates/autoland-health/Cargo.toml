@@ -1,0 +1,25 @@
+[package]
+name = "autoland-health"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "SSRF-safe asynchronous HTTP/HTTPS health prober and registry for Autoland"
+
+[dependencies]
+chrono.workspace = true
+dashmap.workspace = true
+autoland-config.workspace = true
+futures.workspace = true
+ipnet.workspace = true
+metrics.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

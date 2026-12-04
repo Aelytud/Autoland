@@ -1,6 +1,6 @@
-# Eos – Technical Architecture
+# Autoland – Technical Architecture
 
-This document specifies the technical system architecture of **Eos**, its **Rust** + **Nuxt 4** component design, dual-mode **Authentik** integration (`goauthentik.io/api` OIDC and `trusted-proxy`), declarative YAML overlay engine, SSRF-safe health prober, and Kubernetes deployment model.
+This document specifies the technical system architecture of **Autoland**, its **Rust** + **Nuxt 4** component design, dual-mode **Authentik** integration (`goauthentik.io/api` OIDC and `trusted-proxy`), declarative YAML overlay engine, SSRF-safe health prober, and Kubernetes deployment model.
 
 ---
 
@@ -11,11 +11,11 @@ flowchart TB
     Browser["Browser (User)"]
     Edge["Ingress / Gateway API / Optional Authentik Outpost"]
 
-    subgraph K8s["Namespace: eos-system (or Docker Compose)"]
-        Web["eos-web (Nuxt 4 + TS / Kronos)"]
-        Server["eos-server (Rust / Axum REST + SSE)"]
-        Prober["eos-health (SSRF-Safe Background Prober)"]
-        Config["eos.yaml (ConfigMap / Hot-Reload)"]
+    subgraph K8s["Namespace: autoland-system (or Docker Compose)"]
+        Web["autoland-web (Nuxt 4 + TS / Kronos)"]
+        Server["autoland-server (Rust / Axum REST + SSE)"]
+        Prober["autoland-health (SSRF-Safe Background Prober)"]
+        Config["autoland.yaml (ConfigMap / Hot-Reload)"]
     end
 
     Authentik["Authentik v3 API (/api/v3/core/applications/)"]
@@ -37,25 +37,25 @@ flowchart TB
 
 ### Design Overview
 
-- **Zero External State:** Both `eos-server` and `eos-web` run completely statelessly without any database or cache cluster (no PostgreSQL, SQLite, or Redis).
-- **Single Source of Truth:** User access control is enforced by Authentik and verified on every session; YAML overlays come from a declarative ConfigMap (`eos.yaml`).
-- **Clean Separation:** `eos-web` renders the Kronos Nuxt 4 UI and proxies `/auth` and `/api/v1` to `eos-server` over internal HTTP; `eos-server` handles all security boundaries, Authentik API communication, icon proxying, health probing, and optional Keto integration.
+- **Zero External State:** Both `autoland-server` and `autoland-web` run completely statelessly without any database or cache cluster (no PostgreSQL, SQLite, or Redis).
+- **Single Source of Truth:** User access control is enforced by Authentik and verified on every session; YAML overlays come from a declarative ConfigMap (`autoland.yaml`).
+- **Clean Separation:** `autoland-web` renders the Kronos Nuxt 4 UI and proxies `/auth` and `/api/v1` to `autoland-server` over internal HTTP; `autoland-server` handles all security boundaries, Authentik API communication, icon proxying, health probing, and optional Keto integration.
 
 ---
 
 ## 2. Components & Binary Design
 
-All Rust backend logic resides in a single Cargo workspace (`crates/`) and compiles into **one unified binary (`eos`)** (`eos serve | validate-config | schema`), paired with the `eos-web` frontend container.
+All Rust backend logic resides in a single Cargo workspace (`crates/`) and compiles into **one unified binary (`autoland`)** (`autoland serve | validate-config | schema`), paired with the `autoland-web` frontend container.
 
 | Component | Role | Responsibilities |
 |---|---|---|
-| **`eos-config`** | Typed Configuration & Schema | Defines `AppConfig` structs (`serde` + `schemars`), parses `eos.yaml`, merges environment secret overrides, validates semantic constraints, exports JSON Schema (`eos schema`), and manages atomic hot-reload via `ArcSwap`. |
-| **`eos-auth`** | Dual-Mode Authentication | Implements shared `Principal` model, **Mode A** Native OIDC (PKCE + `goauthentik.io/api` + compressed/chunked AEAD cookies + transparent token refresh), **Mode B** fail-closed `trusted-proxy` header verification, and **Mode C** `dev` mock auth. |
-| **`eos-authentik`** | Authentik v3 Client & Icon Proxy | Queries `/api/v3/core/applications/` in user-token or service-token (`check_access`) mode, applies YAML overrides & group filtering, expands URL templates, and serves cached, SVG-sandboxed icons via `/api/v1/icons/{slug}`. |
-| **`eos-health`** | SSRF-Safe Background Prober | Maintains a deduplicated registry of probe targets (derived from Authentik apps + YAML overrides/bookmarks), performs async HTTP/HTTPS checks with connection-time IP filtering, and broadcasts updates over a tokio channel. |
-| **`eos-server`** | Axum Control-Plane API & SSE | Serves `/auth/*`, `/api/v1/{me,portal,icons,status,status/events,widgets/keto}`, `/healthz`, `/readyz`, and Prometheus `/metrics`; filters health updates strictly per authenticated user. |
-| **`eos-cli`** | Unified Binary Entrypoint | CLI wrapper (`clap`) exposing `eos serve`, `eos validate-config`, and `eos schema` with structured `tracing` JSON/pretty logging. |
-| **`eos-web`** | Nuxt 4 + TS Frontend (`Kronos`) | Topbar + Search-Focus portal UI (`@nuxt/ui` v4, Tailwind CSS v4), Command Palette (`Cmd/Ctrl+K`), `localStorage` pins/recents, live SSE status badges, and optional Keto widget. |
+| **`autoland-config`** | Typed Configuration & Schema | Defines `AppConfig` structs (`serde` + `schemars`), parses `autoland.yaml`, merges environment secret overrides, validates semantic constraints, exports JSON Schema (`autoland schema`), and manages atomic hot-reload via `ArcSwap`. |
+| **`autoland-auth`** | Dual-Mode Authentication | Implements shared `Principal` model, **Mode A** Native OIDC (PKCE + `goauthentik.io/api` + compressed/chunked AEAD cookies + transparent token refresh), **Mode B** fail-closed `trusted-proxy` header verification, and **Mode C** `dev` mock auth. |
+| **`autoland-authentik`** | Authentik v3 Client & Icon Proxy | Queries `/api/v3/core/applications/` in user-token or service-token (`check_access`) mode, applies YAML overrides & group filtering, expands URL templates, and serves cached, SVG-sandboxed icons via `/api/v1/icons/{slug}`. |
+| **`autoland-health`** | SSRF-Safe Background Prober | Maintains a deduplicated registry of probe targets (derived from Authentik apps + YAML overrides/bookmarks), performs async HTTP/HTTPS checks with connection-time IP filtering, and broadcasts updates over a tokio channel. |
+| **`autoland-server`** | Axum Control-Plane API & SSE | Serves `/auth/*`, `/api/v1/{me,portal,icons,status,status/events,widgets/keto}`, `/healthz`, `/readyz`, and Prometheus `/metrics`; filters health updates strictly per authenticated user. |
+| **`autoland-cli`** | Unified Binary Entrypoint | CLI wrapper (`clap`) exposing `autoland serve`, `autoland validate-config`, and `autoland schema` with structured `tracing` JSON/pretty logging. |
+| **`autoland-web`** | Nuxt 4 + TS Frontend (`Kronos`) | Topbar + Search-Focus portal UI (`@nuxt/ui` v4, Tailwind CSS v4), Command Palette (`Cmd/Ctrl+K`), `localStorage` pins/recents, live SSE status badges, and optional Keto widget. |
 
 ---
 
@@ -65,16 +65,16 @@ All authentication modes produce the same `Principal` (`uid`, `username`, `email
 
 ### 3.1 Mode A – Native OIDC with `goauthentik.io/api` (Primary)
 
-This is the recommended mode because Eos requires **no static Authentik API token** and delegates policy evaluation natively to Authentik.
+This is the recommended mode because Autoland requires **no static Authentik API token** and delegates policy evaluation natively to Authentik.
 
 1. **Authorization Code Flow + PKCE:**
    - Redirects unauthenticated users to Authentik requesting scopes: `openid profile email groups goauthentik.io/api` (plus `offline_access` for refresh tokens).
-   - Stores short-lived PKCE verifier, `state`, `nonce`, and sanitized relative `return_to` inside an encrypted `HttpOnly` transaction cookie (`eos_oidc_tx`).
+   - Stores short-lived PKCE verifier, `state`, `nonce`, and sanitized relative `return_to` inside an encrypted `HttpOnly` transaction cookie (`autoland_oidc_tx`).
 2. **Stateless Compressed & Chunked AEAD Cookies:**
    - Authentik JWT access tokens + refresh tokens + claims frequently exceed the ~4 KiB browser cookie size limit.
-   - To remain 100% stateless (no Redis) and multi-replica compatible, `eos-auth` serializes the session payload as JSON, compresses it with **Deflate** (`flate2`), encrypts it with **AES-256-GCM** using a key derived from `EOS_SESSION_SECRET`, and splits the base64url ciphertext across `HttpOnly; Secure; SameSite=Lax` cookies (`eos_session`, `eos_session.1`, ...) whenever a chunk exceeds 3800 bytes.
+   - To remain 100% stateless (no Redis) and multi-replica compatible, `autoland-auth` serializes the session payload as JSON, compresses it with **Deflate** (`flate2`), encrypts it with **AES-256-GCM** using a key derived from `AUTOLAND_SESSION_SECRET`, and splits the base64url ciphertext across `HttpOnly; Secure; SameSite=Lax` cookies (`autoland_session`, `autoland_session.1`, ...) whenever a chunk exceeds 3800 bytes.
 3. **Transparent Token Refresh:**
-   - When a request arrives within the expiry skew window (default `60s` before `expires_at`) and a refresh token is present, `eos-auth` refreshes the token pair against Authentik's token endpoint and writes updated `Set-Cookie` headers onto the response.
+   - When a request arrives within the expiry skew window (default `60s` before `expires_at`) and a refresh token is present, `autoland-auth` refreshes the token pair against Authentik's token endpoint and writes updated `Set-Cookie` headers onto the response.
    - If refresh fails (e.g., user revoked session or token expired), the session cookie is cleared and the API responds with `401 Unauthorized`.
 4. **Catalog Fetch in User Context:**
    - Calls `GET /api/v3/core/applications/?only_with_launch_url=true&page_size=100` (following pagination if `next` is present) with `Authorization: Bearer <user_access_token>`.
@@ -82,13 +82,13 @@ This is the recommended mode because Eos requires **no static Authentik API toke
 
 ### 3.2 Mode B – Trusted Proxy / Authentik Proxy Outpost (Optional)
 
-Designed for setups where an Authentik Proxy Outpost sits in front of Eos via Ingress/Gateway ForwardAuth.
+Designed for setups where an Authentik Proxy Outpost sits in front of Autoland via Ingress/Gateway ForwardAuth.
 
 1. **Fail-Closed Header Verification:**
-   - Identical zero-trust guarantees to `keto-auth`: `eos-auth` checks **both** the raw TCP peer IP (`ConnectInfo<SocketAddr>`) against `auth.trustedProxy.trustedCidrs` and an optional constant-time shared secret header (`sharedSecretHeader` / `EOS_PROXY_SHARED_SECRET`).
+   - Identical zero-trust guarantees to `keto-auth`: `autoland-auth` checks **both** the raw TCP peer IP (`ConnectInfo<SocketAddr>`) against `auth.trustedProxy.trustedCidrs` and an optional constant-time shared secret header (`sharedSecretHeader` / `AUTOLAND_PROXY_SHARED_SECRET`).
    - Empty `trustedCidrs` or missing `ConnectInfo` always fails closed with `401 Unauthorized`.
 2. **Catalog & Access Evaluation via Read-Only Service Token:**
-   - Because Authentik's `GET /api/v3/core/applications/` endpoint does not provide a `for_user` query parameter on the list viewset, `eos-authentik` uses a read-only Authentik Service Account token (`EOS_AUTHENTIK_API_TOKEN`) in a 4-step pipeline:
+   - Because Authentik's `GET /api/v3/core/applications/` endpoint does not provide a `for_user` query parameter on the list viewset, `autoland-authentik` uses a read-only Authentik Service Account token (`AUTOLAND_AUTHENTIK_API_TOKEN`) in a 4-step pipeline:
      1. Resolve the signed-in user's integer primary key via `GET /api/v3/core/users/?username=<username>` (in-memory cached for 5 minutes).
      2. Fetch the full application list via `GET /api/v3/core/applications/?superuser_full_list=true&only_with_launch_url=true&page_size=100` (cached for 60 seconds).
      3. Evaluate per-application access via `GET /api/v3/core/applications/{slug}/check_access/?for_user=<pk>` using bounded concurrency (default `10` in-flight requests) and a short per-user TTL cache (default `30s`, explicitly bypassable with `GET /api/v1/portal?refresh=true`).
@@ -108,15 +108,15 @@ Authentik stores icons under `/media/...` on its internal origin or as external 
 
 ---
 
-## 4. Declarative YAML Configuration (`eos.yaml`)
+## 4. Declarative YAML Configuration (`autoland.yaml`)
 
-All Eos configuration lives in a single YAML file (`eos.yaml`), validated against a generated JSON Schema and reloadable without restarts.
+All Autoland configuration lives in a single YAML file (`autoland.yaml`), validated against a generated JSON Schema and reloadable without restarts.
 
 ### 4.1 Annotated Example Configuration
 
 ```yaml
 portal:
-  title: "Eos"
+  title: "Autoland"
   subtitle: "Homelab Platform Portal"
   defaultDensity: "grid" # grid | compact
   openLinksInNewTabDefault: true
@@ -127,15 +127,15 @@ auth:
   mode: "oidc" # oidc | trusted-proxy | dev
   adminGroups:
     - "admins"
-    - "eos-admins"
-  sessionCookieName: "eos_session"
+    - "autoland-admins"
+  sessionCookieName: "autoland_session"
   sessionTtlSecs: 28800
   cookieSecure: true
   cookieDomain: ""
   oidc:
-    issuerUrl: "https://auth.example.com/application/o/eos/"
-    clientId: "eos-portal"
-    redirectUrl: "https://eos.example.com/auth/callback"
+    issuerUrl: "https://auth.example.com/application/o/autoland/"
+    clientId: "autoland-portal"
+    redirectUrl: "https://autoland.example.com/auth/callback"
     scopes:
       - "openid"
       - "profile"
@@ -150,7 +150,7 @@ auth:
       - "10.0.0.0/8"
       - "172.16.0.0/12"
       - "192.168.0.0/16"
-    sharedSecretHeader: "X-Eos-Outpost-Secret"
+    sharedSecretHeader: "X-Autoland-Outpost-Secret"
     usernameHeader: "X-authentik-username"
     uidHeader: "X-authentik-uid"
     emailHeader: "X-authentik-email"
@@ -173,7 +173,7 @@ authentik:
 
 overrides:
   hiddenSlugs:
-    - "eos"
+    - "autoland"
     - "authentik-outpost"
   groupOrder:
     - "Platform"
@@ -245,36 +245,36 @@ widgets:
 
 ### 4.2 Secrets, Hot-Reload & Schema Validation
 
-- **Secret Injection:** Sensitive credentials are never required inside `eos.yaml` and are loaded from environment variables (or Kubernetes Secrets via `existingSecret`):
-  - `EOS_SESSION_SECRET` (required in `oidc` mode, minimum 32 bytes recommended)
-  - `EOS_OIDC_CLIENT_SECRET` (optional for public PKCE clients, required for confidential clients)
-  - `EOS_AUTHENTIK_API_TOKEN` (required in `trusted-proxy` mode)
-  - `EOS_PROXY_SHARED_SECRET` (optional shared secret header for `trusted-proxy` mode)
-  - `EOS_KETO_PROXY_SECRET` (optional shared secret header for Keto `server-proxy` bridge)
-- **Atomic Hot-Reload:** `eos-server` watches the configuration file path (handling Kubernetes ConfigMap symlink swaps via parent directory watching and debounced reloads). Valid updates atomically swap the live `ArcSwap<AppConfig>`; invalid YAML updates log a structured error, increment a Prometheus failure metric, and keep the previous valid config active.
-- **Schema Generation & Validation:** Running `eos schema` deterministically outputs the JSON Schema for IDE autocomplete and CI drift detection; `eos validate-config --file eos.yaml` verifies syntax and semantic constraints offline.
+- **Secret Injection:** Sensitive credentials are never required inside `autoland.yaml` and are loaded from environment variables (or Kubernetes Secrets via `existingSecret`):
+  - `AUTOLAND_SESSION_SECRET` (required in `oidc` mode, minimum 32 bytes recommended)
+  - `AUTOLAND_OIDC_CLIENT_SECRET` (optional for public PKCE clients, required for confidential clients)
+  - `AUTOLAND_AUTHENTIK_API_TOKEN` (required in `trusted-proxy` mode)
+  - `AUTOLAND_PROXY_SHARED_SECRET` (optional shared secret header for `trusted-proxy` mode)
+  - `AUTOLAND_KETO_PROXY_SECRET` (optional shared secret header for Keto `server-proxy` bridge)
+- **Atomic Hot-Reload:** `autoland-server` watches the configuration file path (handling Kubernetes ConfigMap symlink swaps via parent directory watching and debounced reloads). Valid updates atomically swap the live `ArcSwap<AppConfig>`; invalid YAML updates log a structured error, increment a Prometheus failure metric, and keep the previous valid config active.
+- **Schema Generation & Validation:** Running `autoland schema` deterministically outputs the JSON Schema for IDE autocomplete and CI drift detection; `autoland validate-config --file autoland.yaml` verifies syntax and semantic constraints offline.
 
 ---
 
-## 5. Server-Side Health Prober & SSRF Protection (`eos-health`)
+## 5. Server-Side Health Prober & SSRF Protection (`autoland-health`)
 
 ### 5.1 Dynamic Target Registry
 
-- Whenever `eos-authentik` fetches an application list for a user, it registers probe targets `(target_id, probe_url, expected_statuses, probe_disabled)` into `eos-health`'s shared registry (deduplicated by `target_id` and refreshed with a configurable stale-target TTL, e.g., 15 minutes).
+- Whenever `autoland-authentik` fetches an application list for a user, it registers probe targets `(target_id, probe_url, expected_statuses, probe_disabled)` into `autoland-health`'s shared registry (deduplicated by `target_id` and refreshed with a configurable stale-target TTL, e.g., 15 minutes).
 - Static YAML `bookmarks` and `overrides.apps` targets are loaded directly from `AppConfig` on startup and config reload.
 - Apps with `probeDisabled: true` are marked `disabled` and skipped by the prober.
 
 ### 5.2 Connection-Time SSRF Defense
 
-- Health targets originate exclusively from Authentik application URLs and operator-controlled `eos.yaml`—never from unvalidated client query parameters.
-- Before establishing any outbound TCP connection, `eos-health` performs DNS resolution and validates every resolved IP address inside a custom connector/resolver (`reqwest` DNS override) to prevent **DNS rebinding** and redirects to blocked destinations:
+- Health targets originate exclusively from Authentik application URLs and operator-controlled `autoland.yaml`—never from unvalidated client query parameters.
+- Before establishing any outbound TCP connection, `autoland-health` performs DNS resolution and validates every resolved IP address inside a custom connector/resolver (`reqwest` DNS override) to prevent **DNS rebinding** and redirects to blocked destinations:
   - Always blocks loopback (`127.0.0.0/8`, `::1`), unspecified (`0.0.0.0/8`, `::`), and link-local / cloud metadata ranges (`169.254.0.0/16`, `fe80::/10`) by default.
   - Blocks any additional CIDRs listed in `health.ssrf.blockedCidrs`.
   - Allows private RFC1918 / Kubernetes cluster CIDRs (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) so operators can probe internal services via `probeUrl` without fighting cloud-only defaults (unless explicitly restricted via `blockedCidrs`).
 
 ### 5.3 ForwardAuth-Compatible Probing & Per-User SSE Filtering
 
-- Because many homelab web apps sit behind Authentik Proxy Outpost ForwardAuth, unauthenticated HTTP probes often receive `302 Found` (redirect to login) or `401 Unauthorized`. Eos handles this cleanly via `followRedirects: false` (default) and configurable `expectedStatuses`, or by setting an internal service `probeUrl`.
+- Because many homelab web apps sit behind Authentik Proxy Outpost ForwardAuth, unauthenticated HTTP probes often receive `302 Found` (redirect to login) or `401 Unauthorized`. Autoland handles this cleanly via `followRedirects: false` (default) and configurable `expectedStatuses`, or by setting an internal service `probeUrl`.
 - Probe state transitions (`up`, `degraded` when latency exceeds `degradedThresholdMs`, `down`, `unknown`) are broadcast internally.
 - **Strict Authorization Filtering:** Both `GET /api/v1/status` and SSE `GET /api/v1/status/events` compute the requesting user's authorized target IDs from their Authentik catalog and matching YAML bookmarks, filtering emitted status snapshots and SSE events so a user never observes the existence or state of an unauthorized service.
 
@@ -282,14 +282,14 @@ widgets:
 
 ## 6. Optional Keto Workspaces Integration
 
-Eos can optionally display active user sessions from [`Aelytud/Keto`](https://github.com/Aelytud/Keto) in a compact start-page widget.
+Autoland can optionally display active user sessions from [`Aelytud/Keto-Workspace`](https://github.com/Aelytud/Keto-Workspace) in a compact start-page widget.
 
 1. **`server-proxy` Mode (Recommended in Kubernetes):**
-   - `eos-server` requests the user's active workspaces from `keto-server` over internal cluster DNS (`http://keto-server.keto-system.svc.cluster.local:8080/api/v1/workspaces`).
-   - `eos-server` forwards the authenticated user's `Principal` using Keto's `trusted-proxy` headers (`X-authentik-username`, `X-authentik-uid`, `X-authentik-groups`, `X-authentik-email`) along with the configured shared secret (`X-Keto-Outpost-Secret` from `EOS_KETO_PROXY_SECRET`), and the `eos-server` pod CIDR is added to Keto's `auth.trustedProxy.trustedCidrs`.
-   - This works cleanly even when Eos uses Native OIDC (`goauthentik.io/api`) while Keto runs behind `trusted-proxy`.
+   - `autoland-server` requests the user's active workspaces from `keto-server` over internal cluster DNS (`http://keto-server.keto-system.svc.cluster.local:8080/api/v1/workspaces`).
+   - `autoland-server` forwards the authenticated user's `Principal` using Keto's `trusted-proxy` headers (`X-authentik-username`, `X-authentik-uid`, `X-authentik-groups`, `X-authentik-email`) along with the configured shared secret (`X-Keto-Outpost-Secret` from `AUTOLAND_KETO_PROXY_SECRET`), and the `autoland-server` pod CIDR is added to Keto's `auth.trustedProxy.trustedCidrs`.
+   - This works cleanly even when Autoland uses Native OIDC (`goauthentik.io/api`) while Keto runs behind `trusted-proxy`.
 2. **`browser-direct` Mode:**
-   - `eos-web` calls Keto's public API directly from the browser (`credentials: 'include'`) when both apps share an SSO outpost cookie domain and Keto's `server.corsOrigins` includes Eos's origin.
+   - `autoland-web` calls Keto's public API directly from the browser (`credentials: 'include'`) when both apps share an SSO outpost cookie domain and Keto's `server.corsOrigins` includes Autoland's origin.
 3. **Graceful Degradation:**
    - Calls enforce a strict timeout (default `2000ms`). If Keto is disabled, unconfigured, or unreachable, `/api/v1/widgets/keto` returns `{ "enabled": true, "available": false, "workspaces": [] }` with HTTP `200` so the portal never stalls or displays blocking errors.
 
@@ -319,33 +319,33 @@ Eos can optionally display active user sessions from [`Aelytud/Keto`](https://gi
 ### Distribution & Container Hardening
 
 - **Container Images:** Multi-arch (`linux/amd64`, `linux/arm64`) images published to GHCR:
-  - `ghcr.io/aelytud/eos`: `rust` builder -> `gcr.io/distroless/cc-debian12:nonroot` (`USER 65532:65532`)
-  - `ghcr.io/aelytud/eos-web`: `node:24-alpine` builder -> `node:24-alpine` non-root runner (`USER node`, port `3000`)
-- **Helm Chart (`deploy/charts/eos/`):**
-  - Renders `ConfigMap` (`eos.yaml`), `Secret` / `existingSecret`, `Deployments` (`server`, `web`), `Services`, optional `Ingress` or Gateway API `HTTPRoute`, restricted `NetworkPolicy` (permitting `eos-server` egress only to DNS, Authentik, probed targets, and optional Keto), Pod Security Standards (`restricted` — `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`), and optional Prometheus `ServiceMonitor`.
+  - `ghcr.io/aelytud/autoland`: `rust` builder -> `gcr.io/distroless/cc-debian12:nonroot` (`USER 65532:65532`)
+  - `ghcr.io/aelytud/autoland-web`: `node:24-alpine` builder -> `node:24-alpine` non-root runner (`USER node`, port `3000`)
+- **Helm Chart (`deploy/charts/autoland/`):**
+  - Renders `ConfigMap` (`autoland.yaml`), `Secret` / `existingSecret`, `Deployments` (`server`, `web`), `Services`, optional `Ingress` or Gateway API `HTTPRoute`, restricted `NetworkPolicy` (permitting `autoland-server` egress only to DNS, Authentik, probed targets, and optional Keto), Pod Security Standards (`restricted` — `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`), and optional Prometheus `ServiceMonitor`.
   - Validated via `values.schema.json` and `helm lint` / `helm template` in CI, published as an OCI chart to `oci://ghcr.io/<owner>/charts`.
 
 ### Planned Directory Tree
 
 ```text
-Eos/
+Autoland/
 ├── Cargo.toml                        # Rust workspace definition
 ├── Cargo.lock
 ├── Dockerfile                        # Multi-stage distroless backend image
 ├── crates/
-│   ├── eos-config/                   # AppConfig structs, JSON Schema, validation & ArcSwap hot-reload
-│   ├── eos-auth/                     # Native OIDC (goauthentik.io/api + chunked AEAD cookies), Trusted Proxy & Dev
-│   ├── eos-authentik/                # Authentik v3 client, check_access evaluator, YAML merger & icon proxy
-│   ├── eos-health/                   # SSRF-guarded async HTTP/HTTPS prober & target registry
-│   ├── eos-server/                   # Axum API (/api/v1, /auth/*), per-user SSE, Keto bridge & /metrics
-│   └── eos-cli/                      # Unified CLI (serve | validate-config | schema)
+│   ├── autoland-config/                   # AppConfig structs, JSON Schema, validation & ArcSwap hot-reload
+│   ├── autoland-auth/                     # Native OIDC (goauthentik.io/api + chunked AEAD cookies), Trusted Proxy & Dev
+│   ├── autoland-authentik/                # Authentik v3 client, check_access evaluator, YAML merger & icon proxy
+│   ├── autoland-health/                   # SSRF-guarded async HTTP/HTTPS prober & target registry
+│   ├── autoland-server/                   # Axum API (/api/v1, /auth/*), per-user SSE, Keto bridge & /metrics
+│   └── autoland-cli/                      # Unified CLI (serve | validate-config | schema)
 ├── web/                              # Nuxt 4 + TypeScript frontend (Kronos Topbar + Search-Focus)
 │   ├── Dockerfile
 │   ├── nuxt.config.ts
 │   └── app/
 ├── deploy/
-│   └── charts/eos/                   # Official Helm chart (ConfigMap, Deployments, NetPol, Ingress/Gateway, ServiceMonitor)
-├── examples/                         # Example eos.yaml configurations (oidc, trusted-proxy, dev)
+│   └── charts/autoland/                   # Official Helm chart (ConfigMap, Deployments, NetPol, Ingress/Gateway, ServiceMonitor)
+├── examples/                         # Example autoland.yaml configurations (oidc, trusted-proxy, dev)
 ├── .github/workflows/                # ci.yml & release.yml
 └── docs/
     ├── concept.md                    # Product & domain concept

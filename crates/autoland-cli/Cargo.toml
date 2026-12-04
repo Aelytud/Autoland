@@ -1,0 +1,24 @@
+[package]
+name = "autoland-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified CLI entrypoint for Autoland (serve | validate-config | schema)"
+
+[[bin]]
+name = "autoland"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+autoland-auth.workspace = true
+autoland-config.workspace = true
+autoland-health.workspace = true
+autoland-server.workspace = true
+metrics.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

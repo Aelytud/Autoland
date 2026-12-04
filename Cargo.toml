@@ -1,28 +1,28 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/eos-config",
-    "crates/eos-auth",
-    "crates/eos-authentik",
-    "crates/eos-health",
-    "crates/eos-server",
-    "crates/eos-cli",
+    "crates/autoland-config",
+    "crates/autoland-auth",
+    "crates/autoland-authentik",
+    "crates/autoland-health",
+    "crates/autoland-server",
+    "crates/autoland-cli",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/Aelytud/Eos"
+repository = "https://github.com/Aelytud/Autoland"
 rust-version = "1.95"
 
 [workspace.dependencies]
 # Internal crates
-eos-config = { path = "crates/eos-config" }
-eos-auth = { path = "crates/eos-auth" }
-eos-authentik = { path = "crates/eos-authentik" }
-eos-health = { path = "crates/eos-health" }
-eos-server = { path = "crates/eos-server" }
+autoland-config = { path = "crates/autoland-config" }
+autoland-auth = { path = "crates/autoland-auth" }
+autoland-authentik = { path = "crates/autoland-authentik" }
+autoland-health = { path = "crates/autoland-health" }
+autoland-server = { path = "crates/autoland-server" }
 
 # Async & Web
 tokio = { version = "1.44", features = ["full"] }

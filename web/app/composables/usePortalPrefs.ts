@@ -1,4 +1,4 @@
-import type { DensityMode } from '~/types/eos'
+import type { DensityMode } from '~/types/autoland'
 
 interface StoredPortalPrefs {
   pinnedIds: string[]
@@ -9,12 +9,12 @@ interface StoredPortalPrefs {
 const MAX_RECENTS = 8
 
 export function usePortalPrefs(uid: Ref<string | null>, defaultDensity: Ref<DensityMode>) {
-  const pinnedIds = useState<string[]>('eos-prefs-pinned', () => [])
-  const recentIds = useState<string[]>('eos-prefs-recents', () => [])
-  const density = useState<DensityMode>('eos-prefs-density', () => defaultDensity.value)
+  const pinnedIds = useState<string[]>('autoland-prefs-pinned', () => [])
+  const recentIds = useState<string[]>('autoland-prefs-recents', () => [])
+  const density = useState<DensityMode>('autoland-prefs-density', () => defaultDensity.value)
 
   function storageKey(currentUid: string | null): string {
-    return `eos:portal:prefs:${currentUid || 'anon'}`
+    return `autoland:portal:prefs:${currentUid || 'anon'}`
   }
 
   function load(currentUid: string | null) {

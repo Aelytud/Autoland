@@ -1,6 +1,6 @@
-# Eos – Local Development Guide
+# Autoland – Local Development Guide
 
-This guide explains how to run the **Eos** backend (`eos`) and **Kronos** frontend (`eos-web`) locally without a Kubernetes cluster or an external database.
+This guide explains how to run the **Autoland** backend (`autoland`) and **Kronos** frontend (`autoland-web`) locally without a Kubernetes cluster or an external database.
 
 ---
 
@@ -14,12 +14,12 @@ This guide explains how to run the **Eos** backend (`eos`) and **Kronos** fronte
 
 ## 2. Running in Offline `dev` Mode (Fastest Start)
 
-`examples/eos.dev.yaml` configures `auth.mode: dev`, a mock user (`alex` in groups `users`, `admins`), built-in homelab sample applications, and a sample `Proxmox VE` bookmark.
+`examples/autoland.dev.yaml` configures `auth.mode: dev`, a mock user (`alex` in groups `users`, `admins`), built-in homelab sample applications, and a sample `Proxmox VE` bookmark.
 
 ### Terminal 1 – Start the Rust Backend
 
 ```bash
-cargo run --bin eos -- serve --config examples/eos.dev.yaml
+cargo run --bin autoland -- serve --config examples/autoland.dev.yaml
 ```
 
 The backend listens on `http://127.0.0.1:8080`. Useful verification URLs:
@@ -44,13 +44,13 @@ Open `http://localhost:3000`. Nitro automatically proxies `/api/*` and `/auth/*`
 ## 3. Testing with Live Authentik (OIDC)
 
 1. Configure an Authentik OAuth2/OIDC provider with redirect URI `http://localhost:3000/auth/callback` and `goauthentik.io/api` in **Allowed Scopes** (see [Authentik OIDC Setup](authentik-oidc-setup.md)).
-2. Copy `examples/eos.oidc.yaml` to `eos.local.yaml`, update `server.publicUrl: "http://localhost:3000"`, `auth.cookieSecure: false`, `auth.oidc.issuerUrl`, `auth.oidc.redirectUrl`, and `authentik.internalUrl` / `publicUrl`.
+2. Copy `examples/autoland.oidc.yaml` to `autoland.local.yaml`, update `server.publicUrl: "http://localhost:3000"`, `auth.cookieSecure: false`, `auth.oidc.issuerUrl`, `auth.oidc.redirectUrl`, and `authentik.internalUrl` / `publicUrl`.
 3. Inject secrets via environment variables and start both processes:
 
 ```bash
-export EOS_SESSION_SECRET="$(openssl rand -hex 32)"
-export EOS_OIDC_CLIENT_SECRET="<your-client-secret>"
-cargo run --bin eos -- serve --config eos.local.yaml
+export AUTOLAND_SESSION_SECRET="$(openssl rand -hex 32)"
+export AUTOLAND_OIDC_CLIENT_SECRET="<your-client-secret>"
+cargo run --bin autoland -- serve --config autoland.local.yaml
 ```
 
 ---
@@ -66,15 +66,15 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Validate YAML examples and verify JSON Schema is up to date
-cargo run --bin eos -- validate-config --file examples/eos.oidc.yaml
-cargo run --bin eos -- validate-config --file examples/eos.trusted-proxy.yaml
-cargo run --bin eos -- validate-config --file examples/eos.dev.yaml
-cargo run --bin eos -- schema --output docs/eos.schema.json
+cargo run --bin autoland -- validate-config --file examples/autoland.oidc.yaml
+cargo run --bin autoland -- validate-config --file examples/autoland.trusted-proxy.yaml
+cargo run --bin autoland -- validate-config --file examples/autoland.dev.yaml
+cargo run --bin autoland -- schema --output docs/autoland.schema.json
 
 # Frontend typecheck and production build
 cd web && npm run typecheck && npm run build
 
 # Helm chart lint and template verification
-helm lint deploy/charts/eos
-helm template eos deploy/charts/eos > /dev/null
+helm lint deploy/charts/autoland
+helm template autoland deploy/charts/autoland > /dev/null
 ```

@@ -139,6 +139,130 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "autoland-auth"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "autoland-config",
+ "axum",
+ "axum-extra",
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "ipnet",
+ "openidconnect",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "autoland-authentik"
+version = "0.1.0"
+dependencies = [
+ "autoland-auth",
+ "autoland-config",
+ "autoland-health",
+ "axum",
+ "chrono",
+ "dashmap",
+ "futures",
+ "metrics",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "autoland-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "autoland-auth",
+ "autoland-config",
+ "autoland-health",
+ "autoland-server",
+ "clap",
+ "metrics",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "autoland-config"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "ipnet",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "autoland-health"
+version = "0.1.0"
+dependencies = [
+ "autoland-config",
+ "axum",
+ "chrono",
+ "dashmap",
+ "futures",
+ "ipnet",
+ "metrics",
+ "reqwest",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "autoland-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "autoland-auth",
+ "autoland-authentik",
+ "autoland-config",
+ "autoland-health",
+ "axum",
+ "chrono",
+ "dashmap",
+ "futures",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+ "tower",
+ "tower-http",
+ "tracing",
+]
+
+[[package]]
 name = "axum"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -748,130 +872,6 @@ dependencies = [
  "sec1",
  "subtle",
  "zeroize",
-]
-
-[[package]]
-name = "eos-auth"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "axum",
- "axum-extra",
- "base64 0.22.1",
- "chrono",
- "eos-config",
- "flate2",
- "ipnet",
- "openidconnect",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tower",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "eos-authentik"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "dashmap",
- "eos-auth",
- "eos-config",
- "eos-health",
- "futures",
- "metrics",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "eos-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "eos-auth",
- "eos-config",
- "eos-health",
- "eos-server",
- "metrics",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "eos-config"
-version = "0.1.0"
-dependencies = [
- "arc-swap",
- "ipnet",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "eos-health"
-version = "0.1.0"
-dependencies = [
- "axum",
- "chrono",
- "dashmap",
- "eos-config",
- "futures",
- "ipnet",
- "metrics",
- "reqwest",
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "eos-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "dashmap",
- "eos-auth",
- "eos-authentik",
- "eos-config",
- "eos-health",
- "futures",
- "metrics",
- "metrics-exporter-prometheus",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tokio-stream",
- "tower",
- "tower-http",
- "tracing",
 ]
 
 [[package]]

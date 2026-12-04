@@ -27,13 +27,13 @@ jobs:
         run: cargo test --workspace
       - name: Validate example configurations
         run: |
-          cargo run --bin eos -- validate-config --file examples/eos.oidc.yaml
-          cargo run --bin eos -- validate-config --file examples/eos.trusted-proxy.yaml
-          cargo run --bin eos -- validate-config --file examples/eos.dev.yaml
+          cargo run --bin autoland -- validate-config --file examples/autoland.oidc.yaml
+          cargo run --bin autoland -- validate-config --file examples/autoland.trusted-proxy.yaml
+          cargo run --bin autoland -- validate-config --file examples/autoland.dev.yaml
       - name: Verify JSON Schema is up to date
         run: |
-          cargo run --bin eos -- schema --output docs/eos.schema.json
-          git diff --exit-code docs/eos.schema.json
+          cargo run --bin autoland -- schema --output docs/autoland.schema.json
+          git diff --exit-code docs/autoland.schema.json
 
   web:
     name: Web (Nuxt typecheck & build)
@@ -62,21 +62,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
       - name: Lint chart
-        run: helm lint --strict deploy/charts/eos --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key
+        run: helm lint --strict deploy/charts/autoland --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key
       - name: Render default templates
-        run: helm template eos deploy/charts/eos --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key > /dev/null
+        run: helm template autoland deploy/charts/autoland --set auth.sessionSecret=ci-placeholder-32-bytes-minimum-key > /dev/null
       - name: Render OIDC with existingSecret, Ingress, NetPol & ServiceMonitor
         run: >
-          helm template eos deploy/charts/eos
+          helm template autoland deploy/charts/autoland
           --set auth.mode=oidc
-          --set auth.existingSecret=eos-secrets
+          --set auth.existingSecret=autoland-secrets
           --set ingress.enabled=true
           --set networkPolicy.enabled=true
           --set metrics.serviceMonitor.enabled=true
           > /dev/null
       - name: Render trusted-proxy, Ingress, Gateway API, NetPol, Keto & ServiceMonitor
         run: >
-          helm template eos deploy/charts/eos
+          helm template autoland deploy/charts/autoland
           --set auth.mode=trusted-proxy
           --set ingress.enabled=true
           --set gatewayApi.enabled=true
