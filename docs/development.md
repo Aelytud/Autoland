@@ -1,13 +1,11 @@
 # Development
 
 Requirements: the Rust toolchain from `rust-toolchain.toml` (installed by rustup automatically),
-Node 24, and a checkout of [KronosUI](https://github.com/Aelytud/KronosUI) next to this repo
-until the Kronos crates are consumed via git tag.
+and Node 24. The Kronos crates and `@aelytud/kronos-ui` come from the KronosUI release (git tag /
+release tarball). Changes to the Kronos platform itself: see KronosUI `docs/platform/delivery.md` (local path
+dependencies, never committed).
 
 ```bash
-# KronosUI/packages/ui: build the local kronos-ui package once
-(cd ../KronosUI/packages/ui && npm ci && npm run pack:local)
-
 cargo run --bin autoland -- serve --config examples/autoland.dev.yaml   # API :8080, admin :9090
 (cd web && npm install && npm run dev)                                  # http://localhost:5173
 ```

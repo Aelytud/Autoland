@@ -33,7 +33,6 @@ It is built on the shared Kronos platform crates (`kronos-http`, `kronos-auth`, 
 ## Quick start
 
 ```bash
-(cd ../KronosUI/packages/ui && npm ci && npm run pack:local)   # local kronos-ui build
 cargo run --bin autoland -- serve --config examples/autoland.dev.yaml
 (cd web && npm install && npm run dev)                          # http://localhost:5173
 ```
