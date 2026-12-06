@@ -1,12 +1,13 @@
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
-use autoland_config::{
-    AppConfig, AuthMode, BookmarkConfig, DevAppFixture, KetoWidgetConfig, KetoWidgetMode,
-    TrustedProxyConfig, WidgetsConfig,
+use autoland_core::{
+    BookmarkConfig, Config, DevAppFixture, KetoWidgetConfig, KetoWidgetMode, WidgetsConfig,
 };
 use autoland_health::HealthState;
-use autoland_server::{AppState, build_router};
+use autoland_server::AppState;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Path, Query};
@@ -14,6 +15,7 @@ use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router as AxumRouter};
+use futures::StreamExt as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -27,6 +29,27 @@ struct CheckQuery {
 #[derive(Deserialize)]
 struct UsersQuery {
     username: Option<String>,
+}
+
+/// The production stack: Kronos middleware + auth + Autoland routes.
+fn build_app(state: AppState) -> Router {
+    let cfg = state.config.get();
+    let auth = kronos_auth::Auth::builder(cfg.auth.clone(), &cfg.server)
+        .build()
+        .unwrap();
+    kronos_http::Server::new(cfg.server.clone()).app(auth.install(autoland_server::router(state)))
+}
+
+fn dev_config() -> Config {
+    let mut cfg = Config::default();
+    cfg.auth.dev.enabled = true;
+    cfg.auth.dev.username = "alex".to_string();
+    cfg.health.enabled = false;
+    cfg
+}
+
+fn request(uri: &str) -> Request<Body> {
+    Request::builder().uri(uri).body(Body::empty()).unwrap()
 }
 
 fn send_trusted_req(uri: &str, username: &str, groups: &str) -> Request<Body> {
@@ -130,18 +153,16 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
         .await;
     });
 
-    let mut cfg = AppConfig::default();
-    cfg.auth.mode = AuthMode::TrustedProxy;
-    cfg.auth.trusted_proxy = TrustedProxyConfig {
-        trusted_cidrs: vec!["10.42.0.0/16".to_string()],
-        ..TrustedProxyConfig::default()
-    };
+    let mut cfg = Config::default();
+    cfg.auth.roles = BTreeMap::from([("admin".to_string(), vec!["admins".to_string()])]);
+    cfg.auth.forward_auth.enabled = true;
+    cfg.auth.forward_auth.trusted_proxies = vec!["10.42.0.0/16".parse().unwrap()];
     cfg.authentik.internal_url = format!("http://{ak_addr}");
     cfg.authentik.api_token = Some("ro-token".to_string());
     cfg.health.ssrf.block_loopback = false;
     cfg.overrides.apps = BTreeMap::from([(
         "admin-app".to_string(),
-        autoland_config::AppOverride {
+        autoland_core::AppOverride {
             probe_url: Some(format!("http://{probe_addr}/ok")),
             ..Default::default()
         },
@@ -156,33 +177,16 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     }];
 
     let state = AppState::for_tests(cfg).unwrap();
-    state.health.probe_once(&state.config_store).await;
-    let app = build_router(state.clone());
+    state.health.probe_once(&state.config).await;
+    let app = build_app(state.clone());
 
-    // /healthz & /readyz
-    let hz = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/healthz")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(hz.status(), StatusCode::OK);
-
-    let rz = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/readyz")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(rz.status(), StatusCode::OK);
+    // Requests from outside the trusted proxy range are rejected (fail closed).
+    let mut untrusted = send_trusted_req("/api/v1/portal", "alice", "admins");
+    untrusted
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([192, 168, 1, 50], 5555))));
+    let resp = app.clone().oneshot(untrusted).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
     // Bob (regular user) gets only `public-app` & `pub-bm`, NOT `admin-app`
     let bob_portal = app
@@ -279,7 +283,6 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
             .and_then(|v| v.to_str().ok()),
         Some("no")
     );
-    use futures::StreamExt;
     let mut body_stream = sse_resp.into_body().into_data_stream();
     let first_frame = tokio::time::timeout(std::time::Duration::from_secs(2), body_stream.next())
         .await
@@ -304,7 +307,7 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             let secret = headers
-                .get("X-Keto-Outpost-Secret")
+                .get("x-kronos-proxy-secret")
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             if user == "alex" && secret == "keto-secret" {
@@ -330,9 +333,7 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
         let _ = axum::serve(listener, mock_keto).await;
     });
 
-    let mut cfg = AppConfig::default();
-    cfg.auth.mode = AuthMode::Dev;
-    cfg.health.enabled = false;
+    let mut cfg = dev_config();
     cfg.widgets = WidgetsConfig {
         keto: KetoWidgetConfig {
             enabled: true,
@@ -340,14 +341,14 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
             base_url: Some(format!("http://{addr}")),
             public_url: Some("https://keto.example.com".to_string()),
             timeout_ms: 1500,
-            trusted_proxy_header_secret_name: Some("X-Keto-Outpost-Secret".to_string()),
-            trusted_proxy_header_secret_value: Some("keto-secret".to_string()),
+            shared_secret: Some("keto-secret".to_string()),
+            ..KetoWidgetConfig::default()
         },
         ..Default::default()
     };
 
     let state = AppState::for_tests(cfg.clone()).unwrap();
-    let app = build_router(state);
+    let app = build_app(state);
 
     let resp = app
         .oneshot(
@@ -371,7 +372,7 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
 
     let state_offline = AppState::for_tests(cfg).unwrap();
-    let app_offline = build_router(state_offline);
+    let app_offline = build_app(state_offline);
     let resp_off = app_offline
         .oneshot(
             Request::builder()
@@ -394,11 +395,9 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
 
 #[tokio::test]
 async fn rate_limits_forced_portal_refresh_and_exposes_metrics() {
-    let mut cfg = AppConfig::default();
-    cfg.auth.mode = AuthMode::Dev;
-    cfg.health.enabled = false;
-    cfg.server.refresh_rate_limit_per_min = 2;
-    cfg.auth.dev.dev_apps = vec![DevAppFixture {
+    let mut cfg = dev_config();
+    cfg.limits.portal_refresh_per_min = 2;
+    cfg.authentik.dev_apps = vec![DevAppFixture {
         name: "Demo".to_string(),
         slug: "demo".to_string(),
         group: "Platform".to_string(),
@@ -407,7 +406,7 @@ async fn rate_limits_forced_portal_refresh_and_exposes_metrics() {
     }];
 
     let state = AppState::for_tests(cfg).unwrap();
-    let app = build_router(state);
+    let app = build_app(state);
 
     for _ in 0..2 {
         let r = app
@@ -434,23 +433,44 @@ async fn rate_limits_forced_portal_refresh_and_exposes_metrics() {
         .await
         .unwrap();
     assert_eq!(r3.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(r3.headers().contains_key("retry-after"));
+    assert_eq!(
+        r3.headers().get(CONTENT_TYPE).unwrap(),
+        "application/problem+json"
+    );
+    let problem: Value =
+        serde_json::from_slice(&axum::body::to_bytes(r3.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(problem["code"], json!("rate_limited"));
+}
 
-    let metrics_resp = app
-        .oneshot(
-            Request::builder()
-                .uri("/metrics")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(metrics_resp.status(), StatusCode::OK);
-    let metrics_text = String::from_utf8(
-        axum::body::to_bytes(metrics_resp.into_body(), 32768)
-            .await
-            .unwrap()
-            .to_vec(),
+#[tokio::test]
+async fn settings_hide_admin_url_from_non_admins() {
+    let mut cfg = dev_config();
+    cfg.portal.authentik_admin_url = Some("https://auth.example.com/if/admin/".to_string());
+    cfg.auth.roles = BTreeMap::from([("admin".to_string(), vec!["admins".to_string()])]);
+
+    cfg.auth.dev.groups = vec!["users".to_string()];
+    let body = json_body(
+        build_app(AppState::for_tests(cfg.clone()).unwrap()),
+        "/api/v1/settings",
     )
-    .unwrap();
-    assert!(metrics_text.contains("autoland_http_requests_total"));
+    .await;
+    assert_eq!(body["portal"]["authentikAdminUrl"], Value::Null);
+
+    cfg.auth.dev.groups = vec!["admins".to_string()];
+    let body = json_body(
+        build_app(AppState::for_tests(cfg).unwrap()),
+        "/api/v1/settings",
+    )
+    .await;
+    assert_eq!(
+        body["portal"]["authentikAdminUrl"],
+        json!("https://auth.example.com/if/admin/")
+    );
+}
+
+async fn json_body(app: Router, uri: &str) -> Value {
+    let resp = app.oneshot(request(uri)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), 65536).await.unwrap()).unwrap()
 }

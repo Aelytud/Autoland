@@ -1,6 +1,6 @@
 apiVersion: v2
 name: autoland
-description: Zero-database Kubernetes-native application portal powered by Authentik
+description: Application portal powered by Authentik (Kronos platform)
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

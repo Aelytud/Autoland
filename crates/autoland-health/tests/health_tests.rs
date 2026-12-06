@@ -1,8 +1,10 @@
+#![allow(clippy::unwrap_used)]
+
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::{Duration, Instant};
 
-use autoland_config::{AppConfig, BookmarkConfig, ConfigStore, SsrfConfig};
+use autoland_core::{BookmarkConfig, Config, ConfigStore, SsrfConfig};
 use autoland_health::{
     HealthRegistry, HealthState, ProbeTarget, SsrfPolicy, validate_ip, validate_url_literal_ip,
 };
@@ -18,7 +20,7 @@ fn ssrf_policy_blocks_loopback_link_local_metadata_and_allows_cluster_private_ip
     let policy = SsrfPolicy::from_config(&SsrfConfig::default()).unwrap();
 
     // Blocked loopback (IPv4, IPv6, IPv4-mapped IPv6)
-    assert!(validate_ip(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), &policy).is_err());
+    assert!(validate_ip(IpAddr::V4(Ipv4Addr::LOCALHOST), &policy).is_err());
     assert!(validate_ip(IpAddr::V6(Ipv6Addr::LOCALHOST), &policy).is_err());
     let mapped = IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001));
     assert!(validate_ip(mapped, &policy).is_err());
@@ -68,16 +70,16 @@ async fn prober_handles_forward_auth_degraded_disabled_and_ssrf_blocking() {
     let base = format!("http://{addr}");
 
     // 1. Verify default SSRF policy blocks probing 127.0.0.1
-    let ssrf_cfg = AppConfig {
+    let ssrf_cfg = Config {
         bookmarks: vec![BookmarkConfig {
             id: "blocked-loopback".to_string(),
             name: "Local".to_string(),
             url: format!("{base}/ok"),
             ..BookmarkConfig::default()
         }],
-        ..AppConfig::default()
+        ..Config::default()
     };
-    let ssrf_store = ConfigStore::new(ssrf_cfg);
+    let ssrf_store = ConfigStore::fixed(ssrf_cfg);
     let ssrf_registry = HealthRegistry::new();
     ssrf_registry.probe_once(&ssrf_store).await;
     let blocked_snap =
@@ -92,7 +94,7 @@ async fn prober_handles_forward_auth_degraded_disabled_and_ssrf_blocking() {
     );
 
     // 2. With blockLoopback=false in test config, verify Up, ForwardAuth 302, Down 500, Degraded, Disabled
-    let mut cfg = AppConfig::default();
+    let mut cfg = Config::default();
     cfg.health.ssrf.block_loopback = false;
     cfg.health.degraded_threshold_ms = 30;
     cfg.health.follow_redirects = false;
@@ -131,7 +133,7 @@ async fn prober_handles_forward_auth_degraded_disabled_and_ssrf_blocking() {
         },
     ];
 
-    let store = ConfigStore::new(cfg);
+    let store = ConfigStore::fixed(cfg);
     let registry = HealthRegistry::new();
     registry.register_targets(vec![ProbeTarget {
         id: "dyn-app".to_string(),

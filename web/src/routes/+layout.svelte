@@ -10,16 +10,15 @@
     UserRow,
     getKronosTheme,
     type AelytudAppEntry,
-    type AelytudPrincipal,
     type CommandGroup,
     type NavGroupDef,
     type StatusLineSegment
   } from '@aelytud/kronos-ui';
-  import { autolandApi } from '$lib/api/autoland.js';
+  import { session } from '$lib/state/session.svelte.js';
   import {
     closeSse,
     getDensity,
-    getMeState,
+    getSettings,
     getPinnedIds,
     getPortalState,
     getSelectedGroup,
@@ -38,7 +37,7 @@
   let nowClock = $state('');
 
   function updateClock(): void {
-    const use12h = getMeState()?.widgets.clockFormat === '12h';
+    const use12h = getSettings()?.widgets.clockFormat === '12h';
     nowClock = new Intl.DateTimeFormat(undefined, {
       hour: '2-digit',
       minute: '2-digit',
@@ -46,8 +45,14 @@
     }).format(new Date());
   }
 
+  const onLogin = $derived(page.url.pathname.startsWith('/login'));
+
+  // Anonymous users are redirected to /login by the API client (401 handler).
   $effect(() => {
-    void loadPortal(false);
+    if (onLogin) return;
+    void session.load().then((user) => {
+      if (user) void loadPortal(false);
+    });
     return () => {
       closeSse();
     };
@@ -59,7 +64,7 @@
     return () => clearInterval(timer);
   });
 
-  const me = $derived(getMeState());
+  const settings = $derived(getSettings());
   const portal = $derived(getPortalState());
   const selectedGroup = $derived(getSelectedGroup());
   const pinnedIds = $derived(getPinnedIds());
@@ -74,18 +79,6 @@
     { id: 'halcyon', name: 'Halcyon', href: '#halcyon', icon: 'server', description: 'Game panel' },
     { id: 'homemanager', name: 'Homemanager', href: '#homemanager', icon: 'activity', description: 'Smart home' }
   ];
-
-  const shellPrincipal = $derived<AelytudPrincipal | null>(
-    me
-      ? {
-          uid: me.principal.uid,
-          username: me.principal.username,
-          email: me.principal.email ?? undefined,
-          groups: me.principal.groups,
-          isAdmin: me.principal.isAdmin
-        }
-      : null
-  );
 
   const healthSummary = $derived.by(() => {
     const list = portal?.apps ?? [];
@@ -159,7 +152,7 @@
       });
     }
 
-    if (me) {
+    if (session.user) {
       groups.push({
         title: 'Layout',
         items: [
@@ -218,8 +211,8 @@
       }
     ];
 
-    if (me?.widgets.keto.enabled && me.widgets.keto.publicUrl) {
-      const ketoUrl = me.widgets.keto.publicUrl;
+    if (settings?.widgets.keto.enabled && settings.widgets.keto.publicUrl) {
+      const ketoUrl = settings.widgets.keto.publicUrl;
       actions.push({
         label: 'Open Keto Workspaces',
         hint: ketoUrl,
@@ -229,10 +222,10 @@
       });
     }
 
-    if (me?.authMode === 'oidc') {
+    if (session.user && session.user.method !== 'dev') {
       actions.push({
         label: 'Sign out',
-        onRun: () => void handleLogout()
+        onRun: () => void session.logout()
       });
     }
 
@@ -247,8 +240,8 @@
       { text: '1:portal', active: currentPath === '/', href: '/' },
       { text: '2:appearance', active: currentPath === '/appearance', href: '/appearance' }
     ];
-    if (me?.widgets.keto.enabled) {
-      segs.push({ text: '3:keto', href: me.widgets.keto.publicUrl || undefined });
+    if (settings?.widgets.keto.enabled) {
+      segs.push({ text: '3:keto', href: settings.widgets.keto.publicUrl || undefined });
     }
     return segs;
   });
@@ -267,58 +260,46 @@
     }
     return segs;
   });
-
-  async function handleLogout(): Promise<void> {
-    try {
-      const res = await autolandApi.logout();
-      window.location.href = res.endSessionUrl || '/auth/login';
-    } catch {
-      window.location.href = '/auth/login';
-    }
-  }
 </script>
 
+{#if onLogin}
+  {@render children()}
+{:else}
 <KronosShell
   appId="autoland"
-  appName={me?.portal.title || 'autoland'}
-  appSub={me?.portal.subtitle || 'portal'}
+  appName={settings?.portal.title || 'autoland'}
+  appSub={settings?.portal.subtitle || 'portal'}
   {apps}
   {navGroups}
   {commandGroups}
-  principal={shellPrincipal}
+  principal={session.shellPrincipal}
   settingsHref="/appearance"
   {statusLeft}
   {statusRight}
 >
   {#snippet sidebarFooter()}
-    {#if me}
+    {#if session.user}
       <div class="user-box">
         <UserRow
-          name={me.principal.username}
-          email={me.principal.email ?? undefined}
+          name={session.name}
+          email={session.user.email ?? undefined}
           onclick={() => void goto('/appearance')}
         />
         <div class="user-meta">
-          {#if me.principal.isAdmin}
+          {#if session.isAdmin}
             <Status tone="info" quiet>Admin</Status>
           {/if}
-          {#if me.authMode === 'oidc'}
-            <Button size="sm" variant="ghost" onclick={handleLogout}>Sign out</Button>
+          {#if session.user.method !== 'dev'}
+            <Button size="sm" variant="ghost" onclick={() => void session.logout()}>Sign out</Button>
           {/if}
         </div>
-      </div>
-    {:else}
-      <div class="user-box">
-        <Status tone="warning">Not signed in</Status>
-        <Button href="/auth/login" size="sm" variant="primary" block>
-          Sign in with Authentik
-        </Button>
       </div>
     {/if}
   {/snippet}
 
   {@render children()}
 </KronosShell>
+{/if}
 
 <style>
   .user-box {

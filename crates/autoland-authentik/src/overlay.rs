@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use autoland_auth::Principal;
-use autoland_config::AppConfig;
+use autoland_core::Config;
+use kronos_auth::Principal;
 
 use crate::types::{AppSource, AuthentikApplication, MergedCatalog, PortalApp, PortalGroup};
 
@@ -13,7 +13,7 @@ const DEFAULT_SORT_ORDER: i32 = 1000;
 pub fn merge_portal_catalog(
     authentik_apps: Vec<AuthentikApplication>,
     principal: &Principal,
-    cfg: &AppConfig,
+    cfg: &Config,
 ) -> MergedCatalog {
     let hidden: HashSet<&str> = cfg
         .overrides
@@ -77,7 +77,7 @@ pub fn merge_portal_catalog(
             .unwrap_or(ak.open_in_new_tab || cfg.portal.open_links_in_new_tab_default);
 
         let sort_order = ov.and_then(|o| o.sort_order).unwrap_or(DEFAULT_SORT_ORDER);
-        let tags = ov.map(|o| o.tags.clone()).unwrap_or_default();
+        let tags = ov.map_or_default(|o| o.tags.clone());
         let badge = ov.and_then(|o| o.badge.clone());
         let probe_disabled = ov.and_then(|o| o.probe_disabled).unwrap_or(false);
         let probe_url = ov
@@ -110,7 +110,7 @@ pub fn merge_portal_catalog(
     // Merge RBAC-scoped static YAML bookmarks
     for bm in &cfg.bookmarks {
         if !bm.allowed_groups.is_empty()
-            && !principal.is_admin
+            && !principal.is_admin()
             && !bm
                 .allowed_groups
                 .iter()

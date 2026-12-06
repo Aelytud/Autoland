@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Icon, Status, getKronosTheme, type Tone } from '@aelytud/kronos-ui';
-  import type { PortalApp, TargetHealth } from '../types/autoland.js';
+  import type { PortalApp, TargetHealth } from '../types/portal.js';
 
   interface Props {
     app: PortalApp;
@@ -27,7 +27,7 @@
   let imgFailed = $state(false);
   const activeTheme = $derived(getKronosTheme());
   const isDark = $derived(
-    activeTheme === 'graphite' || activeTheme === 'ink' || activeTheme === 'coal'
+    activeTheme !== 'light'
   );
 
   $effect(() => {

@@ -4,21 +4,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use autoland_auth::{AuthError, AuthUser, AuthenticatedUser, Principal};
 use autoland_authentik::{
     AuthentikError, MergedCatalog, PortalApp, PortalGroup, merge_portal_catalog,
 };
-use autoland_config::{AuthMode, ClockFormat, DensityMode, KetoWidgetMode};
+use autoland_core::{ClockFormat, DensityMode, KetoWidgetMode};
 use autoland_health::{ProbeTarget, TargetHealth};
-use axum::Json;
-use axum::extract::{Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, RETRY_AFTER};
+use axum::Extension;
+use axum::extract::State;
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use futures::stream;
+use kronos_auth::{OidcAccessToken, Principal};
+use kronos_http::{ApiError, ApiResult, Json, Path, Query};
 use metrics::{counter, gauge};
 use serde::{Deserialize, Serialize};
 use tokio_stream::StreamExt as _;
@@ -27,87 +28,27 @@ use tokio_stream::wrappers::BroadcastStream;
 use crate::keto::KetoWidgetResponse;
 use crate::state::AppState;
 
-const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
 const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering");
 
-/// Structured API error mapped cleanly to HTTP responses.
-#[derive(Debug)]
-pub enum ApiError {
-    Auth(AuthError),
-    Authentik(AuthentikError),
-    NotFound(String),
-    RateLimited { retry_after: u64 },
-}
+/// The user's Authentik access token, present after an OIDC login.
+type AccessToken = Option<Extension<OidcAccessToken>>;
 
-impl From<AuthError> for ApiError {
-    fn from(err: AuthError) -> Self {
-        Self::Auth(err)
-    }
-}
-
-impl From<AuthentikError> for ApiError {
-    fn from(err: AuthentikError) -> Self {
-        Self::Authentik(err)
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        match self {
-            Self::Auth(err) => err.into_response(),
-            Self::Authentik(AuthentikError::MissingCredentials(msg)) => {
-                AuthError::Unauthenticated(msg).into_response()
-            }
-            Self::Authentik(AuthentikError::Icon { status, message }) => {
-                let code = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
-                (
-                    code,
-                    Json(serde_json::json!({
-                        "error": "icon_error",
-                        "message": message
-                    })),
-                )
-                    .into_response()
-            }
-            Self::Authentik(err) => (
-                StatusCode::BAD_GATEWAY,
-                Json(serde_json::json!({
-                    "error": "authentik_error",
-                    "message": err.to_string()
-                })),
-            )
-                .into_response(),
-            Self::NotFound(msg) => (
-                StatusCode::NOT_FOUND,
-                Json(serde_json::json!({
-                    "error": "not_found",
-                    "message": msg
-                })),
-            )
-                .into_response(),
-            Self::RateLimited { retry_after } => {
-                let mut resp = (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Json(serde_json::json!({
-                        "error": "rate_limited",
-                        "message": format!("rate limit exceeded; retry in {retry_after}s")
-                    })),
-                )
-                    .into_response();
-                if let Ok(val) = HeaderValue::from_str(&retry_after.to_string()) {
-                    resp.headers_mut().insert(RETRY_AFTER, val);
-                }
-                resp
-            }
-        }
+fn authentik_error(err: AuthentikError) -> ApiError {
+    match err {
+        AuthentikError::MissingCredentials(msg) => ApiError::unauthorized(msg),
+        AuthentikError::Icon { status, message } => ApiError::new(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
+            "icon_error",
+        )
+        .detail(message),
+        AuthentikError::Configuration(msg) => ApiError::internal(anyhow::anyhow!(msg)),
+        other => ApiError::bad_gateway("Authentik is unavailable").source(other),
     }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MeResponse {
-    pub principal: Principal,
-    pub auth_mode: AuthMode,
+pub struct SettingsResponse {
     pub portal: PortalMetadataDto,
     pub widgets: WidgetMetadataDto,
 }
@@ -161,51 +102,22 @@ pub struct IconQuery {
     pub theme: Option<String>,
 }
 
-/// `GET /healthz` – Liveness probe.
-pub async fn healthz() -> impl IntoResponse {
-    (StatusCode::OK, Json(serde_json::json!({ "status": "ok" })))
-}
-
-/// `GET /readyz` – Readiness probe verifying valid configuration.
-pub async fn readyz(State(state): State<AppState>) -> impl IntoResponse {
-    let cfg = state.config_store.current();
-    match cfg.validate() {
-        Ok(()) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "status": "ready" })),
-        ),
-        Err(err) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({
-                "status": "not_ready",
-                "error": err.to_string(),
-            })),
-        ),
-    }
-}
-
-/// `GET /metrics` – Prometheus exposition metrics.
-pub async fn metrics_handler(State(state): State<AppState>) -> impl IntoResponse {
-    state.metrics_handle.render()
-}
-
-/// `GET /api/v1/me` – Authenticated user profile, auth mode, and portal/widget settings.
-pub async fn get_me(State(state): State<AppState>, AuthUser(user): AuthUser) -> Json<MeResponse> {
-    let cfg = state.config_store.current();
-    let is_admin = user_is_admin(&cfg.auth.admin_groups, &cfg, &user.principal);
-    Json(MeResponse {
-        principal: user.principal,
-        auth_mode: user.auth_mode,
+/// UI settings for the portal (title, widgets). The user itself comes from `/api/v1/auth/me`.
+pub async fn get_settings(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Json<SettingsResponse> {
+    let cfg = state.config.get();
+    Json(SettingsResponse {
         portal: PortalMetadataDto {
             title: cfg.portal.title.clone(),
             subtitle: cfg.portal.subtitle.clone(),
             default_density: cfg.portal.default_density,
             authentik_user_settings_url: cfg.portal.authentik_user_settings_url.clone(),
-            authentik_admin_url: if is_admin {
-                cfg.portal.authentik_admin_url.clone()
-            } else {
-                None
-            },
+            authentik_admin_url: principal
+                .is_admin()
+                .then(|| cfg.portal.authentik_admin_url.clone())
+                .flatten(),
         },
         widgets: WidgetMetadataDto {
             greeting_enabled: cfg.widgets.greeting.enabled,
@@ -220,37 +132,25 @@ pub async fn get_me(State(state): State<AppState>, AuthUser(user): AuthUser) -> 
     })
 }
 
-fn user_is_admin(
-    admin_groups: &[String],
-    _cfg: &autoland_config::AppConfig,
-    principal: &Principal,
-) -> bool {
-    principal.is_admin
-        || principal
-            .groups
-            .iter()
-            .any(|g| admin_groups.iter().any(|ag| ag == g))
-}
-
-/// `GET /api/v1/portal` – Returns authorized Authentik applications merged with YAML overlays & bookmarks.
 pub async fn get_portal(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    principal: Principal,
+    token: AccessToken,
     Query(query): Query<PortalQuery>,
-) -> Result<Json<PortalResponse>, ApiError> {
-    let cfg = state.config_store.current();
+) -> ApiResult<Json<PortalResponse>> {
+    let cfg = state.config.get();
     if query.refresh
         && let Err(retry_after) = state.rate_limiter.check_and_record(
-            &format!("refresh:{}", user.principal.uid),
-            cfg.server.refresh_rate_limit_per_min,
+            &format!("refresh:{}", principal.subject),
+            cfg.limits.portal_refresh_per_min,
         )
     {
         counter!("autoland_rate_limit_rejections_total", "endpoint" => "portal_refresh")
             .increment(1);
-        return Err(ApiError::RateLimited { retry_after });
+        return Err(ApiError::too_many_requests(retry_after));
     }
 
-    let merged = resolve_user_catalog(&state, &user, query.refresh).await?;
+    let merged = resolve_user_catalog(&state, &principal, token, query.refresh).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
     let health = if cfg.health.enabled {
         state.health.snapshot_for_ids(&allowed_ids)
@@ -270,35 +170,39 @@ pub async fn get_portal(
 /// `GET /api/v1/icons/{slug}` – Serves proxied, cached, and SVG-sandboxed icons strictly for authorized apps.
 pub async fn get_icon(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    principal: Principal,
+    token: AccessToken,
     Path(slug): Path<String>,
     Query(query): Query<IconQuery>,
-) -> Result<Response, ApiError> {
-    let cfg = state.config_store.current();
+) -> ApiResult<Response> {
+    let cfg = state.config.get();
     if let Err(retry_after) = state.rate_limiter.check_and_record(
-        &format!("icon:{}", user.principal.uid),
-        cfg.server.icon_rate_limit_per_min,
+        &format!("icon:{}", principal.subject),
+        cfg.limits.icons_per_min,
     ) {
         counter!("autoland_rate_limit_rejections_total", "endpoint" => "icons").increment(1);
-        return Err(ApiError::RateLimited { retry_after });
+        return Err(ApiError::too_many_requests(retry_after));
     }
 
-    let merged = resolve_user_catalog(&state, &user, false).await?;
+    let merged = resolve_user_catalog(&state, &principal, token, false).await?;
     let Some(raw_icon) = merged.icon_sources.get(&slug) else {
-        return Err(ApiError::NotFound(format!(
+        return Err(ApiError::not_found(format!(
             "icon for '{slug}' not found or unauthorized"
         )));
     };
 
     let theme = query.theme.as_deref().unwrap_or("dark");
-    let asset = state.icon_proxy.fetch_icon(raw_icon, theme, &cfg).await?;
+    let asset = state
+        .icon_proxy
+        .fetch_icon(raw_icon, theme, &cfg)
+        .await
+        .map_err(authentik_error)?;
 
     let mut resp = (StatusCode::OK, asset.bytes).into_response();
     let headers = resp.headers_mut();
     if let Ok(ct) = HeaderValue::from_str(&asset.content_type) {
         headers.insert(CONTENT_TYPE, ct);
     }
-    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(
         CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=300"),
@@ -315,13 +219,14 @@ pub async fn get_icon(
 /// `GET /api/v1/status` – Returns health status snapshots strictly filtered to the signed-in user's authorized apps.
 pub async fn get_status(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
-) -> Result<Json<BTreeMap<String, TargetHealth>>, ApiError> {
-    let cfg = state.config_store.current();
+    principal: Principal,
+    token: AccessToken,
+) -> ApiResult<Json<BTreeMap<String, TargetHealth>>> {
+    let cfg = state.config.get();
     if !cfg.health.enabled {
         return Ok(Json(BTreeMap::new()));
     }
-    let merged = resolve_user_catalog(&state, &user, false).await?;
+    let merged = resolve_user_catalog(&state, &principal, token, false).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
     Ok(Json(state.health.snapshot_for_ids(&allowed_ids)))
 }
@@ -352,29 +257,30 @@ impl Drop for SseClientGuard {
 /// `GET /api/v1/status/events` – Real-time SSE stream of health status updates filtered strictly per user.
 pub async fn sse_status_events(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
-) -> Result<Response, ApiError> {
+    principal: Principal,
+    token: AccessToken,
+) -> ApiResult<Response> {
     {
         let mut count = state
             .sse_per_user
-            .entry(user.principal.uid.clone())
+            .entry(principal.subject.clone())
             .or_insert(0);
         if *count >= MAX_SSE_PER_USER {
-            return Err(ApiError::RateLimited { retry_after: 5 });
+            return Err(ApiError::too_many_requests(5));
         }
         *count += 1;
     }
     let active = state.sse_total.fetch_add(1, Ordering::Relaxed) + 1;
     gauge!("autoland_sse_active_clients").set(active as f64);
     let guard = Arc::new(SseClientGuard {
-        uid: user.principal.uid.clone(),
+        uid: principal.subject.clone(),
         per_user: state.sse_per_user.clone(),
         total: state.sse_total.clone(),
     });
 
-    let merged = resolve_user_catalog(&state, &user, false).await?;
+    let merged = resolve_user_catalog(&state, &principal, token, false).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
-    let cfg = state.config_store.current();
+    let cfg = state.config.get();
     let initial_snapshot = if cfg.health.enabled {
         state.health.snapshot_for_ids(&allowed_ids)
     } else {
@@ -419,24 +325,31 @@ pub async fn sse_status_events(
 /// `GET /api/v1/widgets/keto` – Optional bridge to active Keto Workspaces for the signed-in user.
 pub async fn get_keto_widget(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    principal: Principal,
 ) -> Json<KetoWidgetResponse> {
-    let cfg = state.config_store.current();
-    let resp = state.keto.fetch_widget(&user.principal, &cfg).await;
+    let cfg = state.config.get();
+    let resp = state.keto.fetch_widget(&principal, &cfg).await;
     Json(resp)
 }
 
 async fn resolve_user_catalog(
     state: &AppState,
-    user: &AuthenticatedUser,
+    principal: &Principal,
+    token: AccessToken,
     force_refresh: bool,
-) -> Result<MergedCatalog, ApiError> {
-    let cfg = state.config_store.current();
+) -> ApiResult<MergedCatalog> {
+    let cfg = state.config.get();
     let raw_apps = state
         .authentik
-        .fetch_user_applications(user, &cfg, force_refresh)
-        .await?;
-    let merged = merge_portal_catalog(raw_apps, &user.principal, &cfg);
+        .fetch_user_applications(
+            principal,
+            token.as_ref().map(|Extension(t)| t.0.as_str()),
+            &cfg,
+            force_refresh,
+        )
+        .await
+        .map_err(authentik_error)?;
+    let merged = merge_portal_catalog(raw_apps, principal, &cfg);
 
     if cfg.health.enabled {
         let probe_targets: Vec<ProbeTarget> = merged

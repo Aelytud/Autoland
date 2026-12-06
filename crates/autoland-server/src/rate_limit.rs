@@ -41,15 +41,12 @@ impl UserRateLimiter {
         }
 
         if entry.len() >= max_per_minute as usize {
-            let retry_after = entry
-                .front()
-                .map(|&oldest| {
-                    window
-                        .saturating_sub(now.duration_since(oldest))
-                        .as_secs()
-                        .max(1)
-                })
-                .unwrap_or(1);
+            let retry_after = entry.front().map_or(1, |&oldest| {
+                window
+                    .saturating_sub(now.duration_since(oldest))
+                    .as_secs()
+                    .max(1)
+            });
             return Err(retry_after);
         }
 

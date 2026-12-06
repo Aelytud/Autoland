@@ -1,8 +1,8 @@
-{{- define "autoland.name" -}}
+{{- define "app.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "autoland.fullname" -}}
+{{- define "app.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -15,44 +15,49 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "autoland.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
-
-{{- define "autoland.labels" -}}
-helm.sh/chart: {{ include "autoland.chart" . }}
-app.kubernetes.io/part-of: autoland
+{{- define "app.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+app.kubernetes.io/part-of: {{ include "app.name" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end -}}
 
-{{- define "autoland.componentLabels" -}}
-{{ include "autoland.labels" .root }}
-app.kubernetes.io/name: {{ include "autoland.name" .root }}
+{{/* Usage: include "app.selectorLabels" (dict "root" . "component" "server") */}}
+{{- define "app.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "app.name" .root }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
-{{- define "autoland.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "autoland.name" .root }}
-app.kubernetes.io/instance: {{ .root.Release.Name }}
-app.kubernetes.io/component: {{ .component }}
+{{- define "app.componentLabels" -}}
+{{ include "app.labels" .root }}
+{{ include "app.selectorLabels" . }}
 {{- end -}}
 
-{{- define "autoland.backendImage" -}}
-{{- $tag := default .Chart.AppVersion .Values.images.backend.tag -}}
-{{- printf "%s:%s" .Values.images.backend.repository $tag -}}
+{{- define "app.image" -}}
+{{- printf "%s:%s" .image.repository (default .root.Chart.AppVersion .image.tag) -}}
 {{- end -}}
 
-{{- define "autoland.webImage" -}}
-{{- $tag := default .Chart.AppVersion .Values.images.web.tag -}}
-{{- printf "%s:%s" .Values.images.web.repository $tag -}}
-{{- end -}}
-
-{{- define "autoland.secretName" -}}
-{{- if .Values.auth.existingSecret -}}
-{{- .Values.auth.existingSecret -}}
+{{- define "app.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create -}}
+{{- default (include "app.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
-{{- printf "%s-auth-secret" (include "autoland.fullname" .) -}}
+{{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "app.secretName" -}}
+{{- default (printf "%s-env" (include "app.fullname" .)) .Values.secrets.existingSecret -}}
+{{- end -}}
+
+{{- define "app.hasSecret" -}}
+{{- if or .Values.secrets.existingSecret .Values.secrets.values }}true{{ end -}}
+{{- end -}}
+
+{{/* Hardened container securityContext shared by all containers. */}}
+{{- define "app.containerSecurityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: ["ALL"]
 {{- end -}}

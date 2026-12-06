@@ -1,195 +1,112 @@
+# Autoland Helm values. Structure is identical across Kronos apps (KronosUI/docs/platform/delivery.md).
+
 nameOverride: ""
 fullnameOverride: ""
 
-images:
-  backend:
-    repository: ghcr.io/aelytud/autoland
-    tag: "" # Defaults to Chart.appVersion
-    pullPolicy: IfNotPresent
-  web:
-    repository: ghcr.io/aelytud/autoland-web
-    tag: "" # Defaults to Chart.appVersion
-    pullPolicy: IfNotPresent
-  imagePullSecrets: []
+image:
+  repository: ghcr.io/aelytud/autoland
+  tag: "" # defaults to Chart.appVersion
+  pullPolicy: IfNotPresent
+webImage:
+  repository: ghcr.io/aelytud/autoland-web
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
 
-logging:
-  format: json
-  level: info
+# Rendered verbatim to /etc/autoland/autoland.yaml (snake_case, see docs/configuration.md
+# and docs/autoland.schema.json). Keep secrets out of here – use `secrets`.
+config:
+  server:
+    public_url: "https://autoland.example.com"
+  auth:
+    roles:
+      admin: [admins, autoland-admins]
+    oidc:
+      enabled: true
+      issuer_url: "https://auth.example.com/application/o/autoland/"
+      client_id: autoland-portal
+      scopes: [openid, profile, email, groups, goauthentik.io/api, offline_access]
+      keep_tokens: true
+  authentik:
+    internal_url: "http://authentik-server.authentik.svc.cluster.local:9000"
+    public_url: "https://auth.example.com"
+  portal:
+    title: Autoland
+    subtitle: Application Portal
 
-portal:
-  title: "Autoland"
-  subtitle: "Application Portal"
-  defaultDensity: grid
-  openLinksInNewTabDefault: true
-  authentikUserSettingsUrl: "https://auth.example.com/if/user/#/settings"
-  authentikAdminUrl: "https://auth.example.com/if/admin/"
-
-auth:
-  # oidc | trusted-proxy | dev
-  mode: oidc
-  adminGroups:
-    - admins
-    - autoland-admins
-  sessionCookieName: autoland_session
-  sessionTtlSecs: 28800
-  tokenRefreshSkewSecs: 60
-  cookieSecure: true
-  cookieDomain: ""
+secrets:
+  # Secret whose keys are environment variables, e.g.
+  #   AUTOLAND_AUTH__SESSION__SECRET, AUTOLAND_AUTH__OIDC__CLIENT_SECRET,
+  #   AUTOLAND_AUTHENTIK__API_TOKEN, AUTOLAND_WIDGETS__KETO__SHARED_SECRET
   existingSecret: ""
-  sessionSecret: ""
-  oidc:
-    issuerUrl: "https://auth.example.com/application/o/autoland/"
-    clientId: "autoland-portal"
-    clientSecret: ""
-    redirectUrl: "https://autoland.example.com/auth/callback"
-    scopes:
-      - openid
-      - profile
-      - email
-      - groups
-      - goauthentik.io/api
-      - offline_access
-    groupsClaim: groups
-    postLoginRedirect: "/"
-    endSessionUrl: ""
-  trustedProxy:
-    trustedCidrs:
-      - "10.0.0.0/8"
-      - "172.16.0.0/12"
-      - "192.168.0.0/16"
-    sharedSecretHeader: ""
-    sharedSecretValue: ""
-    usernameHeader: "X-authentik-username"
-    uidHeader: "X-authentik-uid"
-    emailHeader: "X-authentik-email"
-    groupsHeader: "X-authentik-groups"
-    groupsSeparator: "|"
-  dev:
-    username: "dev"
-    uid: "dev-local"
-    email: "dev@localhost"
-    groups:
-      - users
-      - admins
+  # Inline secrets (the chart creates a Secret). Development only.
+  values: {}
 
-authentik:
-  internalUrl: "http://authentik-server.authentik.svc.cluster.local:9000"
-  publicUrl: "https://auth.example.com"
-  apiToken: ""
-  requestTimeoutMs: 5000
-  catalogCacheTtlSecs: 60
-  userAccessCacheTtlSecs: 30
-  checkAccessConcurrency: 10
-  iconProxy:
-    enabled: true
-    allowExternalHosts: false
-    allowedHosts: []
-    maxSizeBytes: 524288
-    cacheTtlSecs: 600
-    maxCacheEntries: 256
-
-overrides:
-  hiddenSlugs:
-    - autoland
-  groupOrder: []
-  groups: {}
-  apps: {}
-
-bookmarks: []
-
-health:
-  enabled: true
-  intervalSecs: 30
-  timeoutMs: 2500
-  concurrency: 12
-  degradedThresholdMs: 1200
-  staleTargetTtlSecs: 900
-  followRedirects: false
-  expectedStatuses:
-    - 200
-    - 204
-    - 301
-    - 302
-    - 303
-    - 307
-    - 308
-    - 401
-  allowTlsInsecure: false
-  ssrf:
-    blockLoopback: true
-    blockLinkLocal: true
-    blockedCidrs:
-      - "169.254.169.254/32"
-      - "100.100.100.200/32"
-      - "fe80::/10"
-
-widgets:
-  greeting:
-    enabled: true
-    clockFormat: "24h"
-    showStatsSummary: true
-  keto:
-    enabled: false
-    mode: server-proxy
-    baseUrl: "http://keto-server.keto-system.svc.cluster.local:8080"
-    publicUrl: "https://keto.example.com"
-    timeoutMs: 2000
-    trustedProxyHeaderSecretName: ""
-    trustedProxyHeaderSecretValue: ""
+extraEnv: []
 
 server:
   replicas: 2
-  port: 8080
-  publicUrl: "https://autoland.example.com"
-  corsOrigins: []
-  refreshRateLimitPerMin: 12
-  iconRateLimitPerMin: 120
   resources:
-    requests:
-      cpu: 50m
-      memory: 64Mi
-    limits:
-      cpu: 500m
-      memory: 256Mi
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
   nodeSelector: {}
   tolerations: []
+  affinity: {}
+  # Deployment strategy, e.g. `{ type: Recreate }` for a ReadWriteOnce volume. Empty = RollingUpdate.
+  strategy: {}
+  # Additional volumes, e.g. a ConfigMap with data files referenced from `config`.
+  extraVolumes: []
+  extraVolumeMounts: []
 
 web:
   replicas: 2
-  port: 3000
   resources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-    limits:
-      cpu: 500m
-      memory: 512Mi
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
   nodeSelector: {}
   tolerations: []
+  affinity: {}
 
-networkPolicy:
-  enabled: false
-  allowProbeEgress: true
-  authentikNamespace: authentik
-  ketoNamespace: keto-system
-  ingressNamespaceSelector: {}
-  ingressPodSelector: {}
-
-metrics:
-  serviceMonitor:
-    enabled: false
-    interval: 30s
-    scrapeTimeout: 10s
-    labels: {}
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # Mount a token only when the app talks to the Kubernetes API (then add RBAC).
+  automountToken: false
 
 ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: "autoland.example.com"
+  host: autoland.example.com
   tls: []
 
 gatewayApi:
   enabled: false
   parentRefs: []
-  host: "autoland.example.com"
+  host: autoland.example.com
+
+networkPolicy:
+  enabled: false
+  # Where the ingress controller / gateway runs.
+  ingressNamespaceSelector: {}
+  ingressPodSelector: {}
+  # Namespace running Prometheus (admin port 9090).
+  monitoringNamespaceSelector: {}
+  # App specific egress (Authentik API, health probes, Keto widget).
+  extraEgress:
+    - ports:
+        - { protocol: TCP, port: 80 }
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 8080 }
+        - { protocol: TCP, port: 9000 }
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.0.0/16, 100.100.100.200/32, 127.0.0.0/8]
+
+metrics:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}

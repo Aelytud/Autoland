@@ -14,11 +14,16 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-autoland-auth.workspace = true
-autoland-config.workspace = true
+kronos-auth.workspace = true
+kronos-config.workspace = true
+kronos-http.workspace = true
+kronos-telemetry.workspace = true
+autoland-core.workspace = true
 autoland-health.workspace = true
 autoland-server.workspace = true
 metrics.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

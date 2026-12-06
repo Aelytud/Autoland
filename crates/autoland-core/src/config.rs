@@ -1,16 +1,23 @@
 use std::collections::BTreeMap;
 
+use ipnet::IpNet;
+use kronos_auth::AuthConfig;
+use kronos_config::Validator;
+use kronos_http::ServerConfig;
+use kronos_telemetry::TelemetryConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
-/// Root configuration structure loaded from `autoland.yaml`.
+/// Root configuration (`autoland.yaml`). See `docs/configuration.md`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AppConfig {
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
     pub server: ServerConfig,
-    pub logging: LoggingConfig,
-    pub portal: PortalConfig,
     pub auth: AuthConfig,
+    pub telemetry: TelemetryConfig,
+    pub limits: LimitsConfig,
+    pub portal: PortalConfig,
     pub authentik: AuthentikConfig,
     pub overrides: OverridesConfig,
     pub bookmarks: Vec<BookmarkConfig>,
@@ -18,53 +25,21 @@ pub struct AppConfig {
     pub widgets: WidgetsConfig,
 }
 
+/// Per-user request limits.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ServerConfig {
-    /// Socket address for the HTTP server (`0.0.0.0:8080`).
-    pub bind_addr: String,
-    /// Public base URL used for origin checks on mutating auth requests.
-    pub public_url: Option<String>,
-    /// Allowed CORS origins if browser requests originate from a separate origin.
-    pub cors_origins: Vec<String>,
-    /// Max forced catalog refreshes (`?refresh=true`) per user per minute.
-    pub refresh_rate_limit_per_min: u32,
-    /// Max icon proxy requests per user per minute.
-    pub icon_rate_limit_per_min: u32,
+#[serde(default, deny_unknown_fields)]
+pub struct LimitsConfig {
+    /// Forced catalog refreshes (`/api/v1/portal?refresh=true`) per user and minute.
+    pub portal_refresh_per_min: u32,
+    /// Icon requests per user and minute.
+    pub icons_per_min: u32,
 }
 
-impl Default for ServerConfig {
+impl Default for LimitsConfig {
     fn default() -> Self {
         Self {
-            bind_addr: "0.0.0.0:8080".to_string(),
-            public_url: None,
-            cors_origins: Vec::new(),
-            refresh_rate_limit_per_min: 12,
-            icon_rate_limit_per_min: 120,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum LogFormat {
-    #[default]
-    Json,
-    Pretty,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct LoggingConfig {
-    pub format: LogFormat,
-    pub level: String,
-}
-
-impl Default for LoggingConfig {
-    fn default() -> Self {
-        Self {
-            format: LogFormat::Json,
-            level: "info".to_string(),
+            portal_refresh_per_min: 12,
+            icons_per_min: 120,
         }
     }
 }
@@ -78,7 +53,7 @@ pub enum DensityMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PortalConfig {
     pub title: String,
     pub subtitle: String,
@@ -101,150 +76,8 @@ impl Default for PortalConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum AuthMode {
-    #[default]
-    Oidc,
-    TrustedProxy,
-    Dev,
-}
-
-impl std::fmt::Display for AuthMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Oidc => write!(f, "oidc"),
-            Self::TrustedProxy => write!(f, "trusted-proxy"),
-            Self::Dev => write!(f, "dev"),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AuthConfig {
-    pub mode: AuthMode,
-    pub admin_groups: Vec<String>,
-    pub session_cookie_name: String,
-    pub session_ttl_secs: u64,
-    pub token_refresh_skew_secs: u64,
-    pub cookie_secure: bool,
-    pub cookie_domain: Option<String>,
-    pub session_secret: Option<String>,
-    pub oidc: OidcConfig,
-    pub trusted_proxy: TrustedProxyConfig,
-    pub dev: DevAuthConfig,
-}
-
-impl Default for AuthConfig {
-    fn default() -> Self {
-        Self {
-            mode: AuthMode::Oidc,
-            admin_groups: vec!["admins".to_string(), "autoland-admins".to_string()],
-            session_cookie_name: "autoland_session".to_string(),
-            session_ttl_secs: 28_800,
-            token_refresh_skew_secs: 60,
-            cookie_secure: true,
-            cookie_domain: None,
-            session_secret: None,
-            oidc: OidcConfig::default(),
-            trusted_proxy: TrustedProxyConfig::default(),
-            dev: DevAuthConfig::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct OidcConfig {
-    pub issuer_url: String,
-    pub client_id: String,
-    pub client_secret: Option<String>,
-    pub redirect_url: String,
-    pub scopes: Vec<String>,
-    pub groups_claim: String,
-    pub post_login_redirect: String,
-    pub end_session_url: Option<String>,
-}
-
-impl Default for OidcConfig {
-    fn default() -> Self {
-        Self {
-            issuer_url: String::new(),
-            client_id: String::new(),
-            client_secret: None,
-            redirect_url: String::new(),
-            scopes: vec![
-                "openid".to_string(),
-                "profile".to_string(),
-                "email".to_string(),
-                "groups".to_string(),
-                "goauthentik.io/api".to_string(),
-                "offline_access".to_string(),
-            ],
-            groups_claim: "groups".to_string(),
-            post_login_redirect: "/".to_string(),
-            end_session_url: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct TrustedProxyConfig {
-    pub trusted_cidrs: Vec<String>,
-    pub shared_secret_header: Option<String>,
-    pub shared_secret_value: Option<String>,
-    pub username_header: String,
-    pub uid_header: String,
-    pub email_header: String,
-    pub groups_header: String,
-    pub groups_separator: String,
-}
-
-impl Default for TrustedProxyConfig {
-    fn default() -> Self {
-        Self {
-            trusted_cidrs: vec![
-                "10.0.0.0/8".to_string(),
-                "172.16.0.0/12".to_string(),
-                "192.168.0.0/16".to_string(),
-            ],
-            shared_secret_header: None,
-            shared_secret_value: None,
-            username_header: "X-authentik-username".to_string(),
-            uid_header: "X-authentik-uid".to_string(),
-            email_header: "X-authentik-email".to_string(),
-            groups_header: "X-authentik-groups".to_string(),
-            groups_separator: "|".to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct DevAuthConfig {
-    pub uid: String,
-    pub username: String,
-    pub email: Option<String>,
-    pub groups: Vec<String>,
-    pub dev_apps: Vec<DevAppFixture>,
-}
-
-impl Default for DevAuthConfig {
-    fn default() -> Self {
-        Self {
-            uid: "dev-user-1".to_string(),
-            username: "alex".to_string(),
-            email: Some("alex@homelab.local".to_string()),
-            groups: vec!["users".to_string(), "admins".to_string()],
-            dev_apps: Vec::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct DevAppFixture {
     pub name: String,
     pub slug: String,
@@ -274,7 +107,7 @@ impl Default for DevAppFixture {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AuthentikConfig {
     pub internal_url: String,
     pub public_url: String,
@@ -284,6 +117,8 @@ pub struct AuthentikConfig {
     pub user_access_cache_ttl_secs: u64,
     pub check_access_concurrency: usize,
     pub icon_proxy: IconProxyConfig,
+    /// Fixture applications used instead of the Authentik API for `auth.dev` users.
+    pub dev_apps: Vec<DevAppFixture>,
 }
 
 impl Default for AuthentikConfig {
@@ -297,12 +132,13 @@ impl Default for AuthentikConfig {
             user_access_cache_ttl_secs: 30,
             check_access_concurrency: 10,
             icon_proxy: IconProxyConfig::default(),
+            dev_apps: Vec::new(),
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct IconProxyConfig {
     pub enabled: bool,
     pub allow_external_hosts: bool,
@@ -326,7 +162,7 @@ impl Default for IconProxyConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct OverridesConfig {
     pub hidden_slugs: Vec<String>,
     pub group_order: Vec<String>,
@@ -335,14 +171,14 @@ pub struct OverridesConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct GroupOverride {
     pub title: Option<String>,
     pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppOverride {
     pub name: Option<String>,
     pub group: Option<String>,
@@ -358,7 +194,7 @@ pub struct AppOverride {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct BookmarkConfig {
     pub id: String,
     pub name: String,
@@ -377,7 +213,7 @@ pub struct BookmarkConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct HealthConfig {
     pub enabled: bool,
     pub interval_secs: u64,
@@ -409,7 +245,7 @@ impl Default for HealthConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SsrfConfig {
     pub block_loopback: bool,
     pub block_link_local: bool,
@@ -431,7 +267,7 @@ impl Default for SsrfConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct WidgetsConfig {
     pub greeting: GreetingWidgetConfig,
     pub keto: KetoWidgetConfig,
@@ -447,7 +283,7 @@ pub enum ClockFormat {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct GreetingWidgetConfig {
     pub enabled: bool,
     pub clock_format: ClockFormat,
@@ -465,7 +301,7 @@ impl Default for GreetingWidgetConfig {
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub enum KetoWidgetMode {
     #[default]
     ServerProxy,
@@ -473,15 +309,17 @@ pub enum KetoWidgetMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(default, deny_unknown_fields)]
 pub struct KetoWidgetConfig {
     pub enabled: bool,
     pub mode: KetoWidgetMode,
     pub base_url: Option<String>,
     pub public_url: Option<String>,
     pub timeout_ms: u64,
-    pub trusted_proxy_header_secret_name: Option<String>,
-    pub trusted_proxy_header_secret_value: Option<String>,
+    /// Header carrying the shared secret Keto's forward auth expects (Kronos default).
+    pub shared_secret_header: String,
+    /// Shared secret for Keto's forward auth (`AUTOLAND_WIDGETS__KETO__SHARED_SECRET`).
+    pub shared_secret: Option<String>,
 }
 
 impl Default for KetoWidgetConfig {
@@ -492,8 +330,166 @@ impl Default for KetoWidgetConfig {
             base_url: None,
             public_url: None,
             timeout_ms: 2000,
-            trusted_proxy_header_secret_name: None,
-            trusted_proxy_header_secret_value: None,
+            shared_secret_header: "x-kronos-proxy-secret".to_string(),
+            shared_secret: None,
         }
+    }
+}
+
+impl kronos_config::AppConfig for Config {
+    const APP: &'static str = "autoland";
+
+    fn validate(&self, v: &mut Validator) {
+        v.section("server", |v| self.server.validate(v));
+        v.section("auth", |v| {
+            self.auth.validate(v, self.server.public_url.is_some());
+            if self.auth.oidc.enabled {
+                v.check(
+                    self.auth.oidc.keep_tokens,
+                    "oidc.keep_tokens",
+                    "must be true: Autoland lists applications with the user's Authentik token",
+                );
+            }
+        });
+
+        let real_users =
+            self.auth.oidc.enabled || self.auth.forward_auth.enabled || self.auth.local.enabled;
+        v.section("authentik", |v| {
+            let a = &self.authentik;
+            if real_users {
+                v.check(
+                    !a.internal_url.trim().is_empty() || !a.public_url.trim().is_empty(),
+                    "internal_url",
+                    "internal_url or public_url is required unless only auth.dev is enabled",
+                );
+            }
+            if self.auth.forward_auth.enabled || self.auth.local.enabled {
+                v.check(
+                    a.api_token.as_deref().is_some_and(|t| !t.trim().is_empty()),
+                    "api_token",
+                    "required for forward_auth/local users (set AUTOLAND_AUTHENTIK__API_TOKEN)",
+                );
+            }
+            if !a.internal_url.trim().is_empty() {
+                check_url(v, "internal_url", &a.internal_url);
+            }
+            if !a.public_url.trim().is_empty() {
+                check_url(v, "public_url", &a.public_url);
+            }
+            v.check(
+                a.request_timeout_ms > 0,
+                "request_timeout_ms",
+                "must be > 0",
+            );
+            v.check(
+                a.check_access_concurrency > 0,
+                "check_access_concurrency",
+                "must be > 0",
+            );
+            v.check(
+                a.icon_proxy.max_size_bytes > 0,
+                "icon_proxy.max_size_bytes",
+                "must be > 0",
+            );
+            for (i, app) in a.dev_apps.iter().enumerate() {
+                v.check(
+                    !app.slug.trim().is_empty(),
+                    &format!("dev_apps[{i}].slug"),
+                    "must not be empty",
+                );
+                v.check(
+                    !app.name.trim().is_empty(),
+                    &format!("dev_apps[{i}].name"),
+                    "must not be empty",
+                );
+                check_url(v, &format!("dev_apps[{i}].launch_url"), &app.launch_url);
+            }
+        });
+
+        v.section("portal", |v| {
+            for (field, url) in [
+                (
+                    "authentik_user_settings_url",
+                    &self.portal.authentik_user_settings_url,
+                ),
+                ("authentik_admin_url", &self.portal.authentik_admin_url),
+            ] {
+                if let Some(url) = url.as_deref().filter(|u| !u.trim().is_empty()) {
+                    check_url(v, field, url);
+                }
+            }
+        });
+
+        v.section("overrides", |v| {
+            for (slug, app) in &self.overrides.apps {
+                if let Some(url) = app.probe_url.as_deref().filter(|u| !u.trim().is_empty()) {
+                    check_url(v, &format!("apps.{slug}.probe_url"), url);
+                }
+            }
+        });
+
+        let mut seen = std::collections::HashSet::new();
+        v.section("bookmarks", |v| {
+            for (i, bm) in self.bookmarks.iter().enumerate() {
+                if bm.id.trim().is_empty() {
+                    v.error(&format!("[{i}].id"), "must not be empty");
+                } else if !seen.insert(bm.id.as_str()) {
+                    v.error(&format!("[{i}].id"), format!("duplicate id '{}'", bm.id));
+                }
+                v.check(
+                    !bm.name.trim().is_empty(),
+                    &format!("[{i}].name"),
+                    "must not be empty",
+                );
+                check_url(v, &format!("[{i}].url"), &bm.url);
+                if let Some(url) = bm.probe_url.as_deref().filter(|u| !u.trim().is_empty()) {
+                    check_url(v, &format!("[{i}].probe_url"), url);
+                }
+            }
+        });
+
+        v.section("health", |v| {
+            let h = &self.health;
+            if h.enabled {
+                v.check(h.interval_secs > 0, "interval_secs", "must be > 0");
+                v.check(h.timeout_ms > 0, "timeout_ms", "must be > 0");
+                v.check(h.concurrency > 0, "concurrency", "must be > 0");
+            }
+            for cidr in &h.ssrf.blocked_cidrs {
+                v.check(
+                    cidr.parse::<IpNet>().is_ok(),
+                    "ssrf.blocked_cidrs",
+                    format!("invalid CIDR '{cidr}'"),
+                );
+            }
+        });
+
+        v.section("widgets.keto", |v| {
+            let k = &self.widgets.keto;
+            if !k.enabled {
+                return;
+            }
+            v.check(k.timeout_ms > 0, "timeout_ms", "must be > 0");
+            if k.mode == KetoWidgetMode::ServerProxy {
+                match k.base_url.as_deref().map(str::trim) {
+                    Some(url) if !url.is_empty() => check_url(v, "base_url", url),
+                    _ => v.error("base_url", "required in server_proxy mode"),
+                }
+            }
+            if let Some(url) = k.public_url.as_deref().filter(|u| !u.trim().is_empty()) {
+                check_url(v, "public_url", url);
+            }
+        });
+    }
+}
+
+fn check_url(v: &mut Validator, field: &str, raw: &str) {
+    match Url::parse(raw) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") && url.has_host() => {}
+        Ok(url) => v.error(
+            field,
+            format!("must be an http(s) URL with a host (got '{url}')"),
+        ),
+        Err(err) => v.error(field, format!("invalid URL '{raw}': {err}")),
     }
 }

@@ -20,17 +20,17 @@
     type Tone
   } from '@aelytud/kronos-ui';
   import AppCard from '$lib/components/AppCard.svelte';
+  import { session } from '$lib/state/session.svelte.js';
   import GreetingBar from '$lib/components/GreetingBar.svelte';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
   import {
     getDensity,
-    getMeState,
+    getSettings,
     getPinnedIds,
     getPortalError,
     getPortalState,
     getRecentIds,
     getSelectedGroup,
-    isAuthRequired,
     isPinned,
     isPortalLoading,
     isPortalRefreshing,
@@ -40,25 +40,24 @@
     toggleDensity,
     togglePin
   } from '$lib/state/portal.svelte.js';
-  import type { PortalApp, TargetHealth } from '$lib/types/autoland.js';
+  import type { PortalApp, TargetHealth } from '$lib/types/portal.js';
 
   let filterQuery = $state('');
   let selectedAppId = $state<string | null>(null);
   let brokenIcons = $state<Record<string, boolean>>({});
 
-  const me = $derived(getMeState());
+  const settings = $derived(getSettings());
   const portal = $derived(getPortalState());
   const selectedGroup = $derived(getSelectedGroup());
   const loading = $derived(isPortalLoading());
   const refreshing = $derived(isPortalRefreshing());
-  const authRequired = $derived(isAuthRequired());
   const error = $derived(getPortalError());
   const pinnedIds = $derived(getPinnedIds());
   const recentIds = $derived(getRecentIds());
   const density = $derived(getDensity());
   const activeTheme = $derived(getKronosTheme());
   const isDark = $derived(
-    activeTheme === 'graphite' || activeTheme === 'ink' || activeTheme === 'coal'
+    activeTheme !== 'light'
   );
 
   $effect(() => {
@@ -288,28 +287,12 @@
       <LoadingBar />
     {/if}
 
-    {#if authRequired}
-      <div class="e-auth-gate">
-        <PageHeader
-          title="Sign in to Autoland"
-          description="Authenticate with Authentik to access your authorized applications."
-        />
-        <div class="u-main-body" style="padding-left: 0; padding-right: 0">
-          <a
-            href="/auth/login"
-            class="u-btn u-btn-primary u-btn-block"
-            style="text-decoration: none"
-          >
-            Sign in with Authentik
-          </a>
-        </div>
-      </div>
-    {:else if loading}
+    {#if loading}
       <div class="u-main-body">
         <Skeleton shape="text" lines={3} />
         <Skeleton shape="block" height="180px" />
       </div>
-    {:else if error && !me}
+    {:else if error && !settings}
       <div class="u-main-body">
         <ErrorState
           title="Failed to load portal"
@@ -318,10 +301,10 @@
           onretry={() => void loadPortal(false)}
         />
       </div>
-    {:else if me}
+    {:else if settings}
       <PageHeader
-        title={selectedGroup === 'All' ? me.portal.title : selectedGroup}
-        description={me.portal.subtitle}
+        title={selectedGroup === 'All' ? settings.portal.title : selectedGroup}
+        description={settings.portal.subtitle}
         meta={headerMeta}
       >
         {#snippet actions()}
@@ -349,11 +332,11 @@
       </PageHeader>
 
       <div class="u-main-body">
-        {#if me.widgets.greetingEnabled}
+        {#if settings.widgets.greetingEnabled}
           <GreetingBar
-            username={me.principal.username}
-            clockFormat={me.widgets.clockFormat}
-            showStatsSummary={me.widgets.showStatsSummary}
+            username={session.name}
+            clockFormat={settings.widgets.clockFormat}
+            showStatsSummary={settings.widgets.showStatsSummary}
             appCount={apps.length}
             healthyCount={healthStats.healthyCount}
             probedCount={healthStats.probedCount}
@@ -369,8 +352,8 @@
           </Callout>
         {/if}
 
-        {#if me.widgets.keto.enabled}
-          <KetoWidget meta={me.widgets.keto} />
+        {#if settings.widgets.keto.enabled}
+          <KetoWidget meta={settings.widgets.keto} />
         {/if}
 
         {#if recentApps.length > 0 && selectedGroup === 'All' && !filterQuery.trim()}

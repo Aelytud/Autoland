@@ -7,9 +7,9 @@
     getKronosTheme,
     pushToast
   } from '@aelytud/kronos-ui';
-  import { getMeState } from '$lib/state/portal.svelte.js';
+  import { getSettings } from '$lib/state/portal.svelte.js';
 
-  const me = $derived(getMeState());
+  const settings = $derived(getSettings());
   const active = $derived(getKronosTheme());
 </script>
 
@@ -31,12 +31,12 @@
       />
     </Section>
 
-    {#if me?.portal.authentikUserSettingsUrl || me?.portal.authentikAdminUrl}
+    {#if settings?.portal.authentikUserSettingsUrl || settings?.portal.authentikAdminUrl}
       <Section title="Authentik">
         <div style="display: flex; gap: 8px; flex-wrap: wrap">
-          {#if me.portal.authentikUserSettingsUrl}
+          {#if settings.portal.authentikUserSettingsUrl}
             <a
-              href={me.portal.authentikUserSettingsUrl}
+              href={settings.portal.authentikUserSettingsUrl}
               target="_blank"
               rel="noopener noreferrer"
               class="u-btn u-btn-secondary u-btn-sm"
@@ -45,9 +45,9 @@
               Authentik user settings
             </a>
           {/if}
-          {#if me.portal.authentikAdminUrl}
+          {#if settings.portal.authentikAdminUrl}
             <a
-              href={me.portal.authentikAdminUrl}
+              href={settings.portal.authentikAdminUrl}
               target="_blank"
               rel="noopener noreferrer"
               class="u-btn u-btn-secondary u-btn-sm"

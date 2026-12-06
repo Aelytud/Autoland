@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Icon, Status, type Tone } from '@aelytud/kronos-ui';
-  import { autolandApi } from '../api/autoland.js';
+  import { portalApi } from '../api/portal.js';
   import type {
     KetoWidgetMetaDto,
     KetoWidgetResponse,
     KetoWorkspaceSummary
-  } from '../types/autoland.js';
+  } from '../types/portal.js';
 
   interface Props {
     meta: KetoWidgetMetaDto;
@@ -18,7 +18,7 @@
   async function loadKeto(): Promise<void> {
     if (!meta.enabled) return;
     try {
-      if (meta.mode === 'browser-direct' && meta.publicUrl) {
+      if (meta.mode === 'browser_direct' && meta.publicUrl) {
         const base = meta.publicUrl.replace(/\/$/, '');
         const res = await fetch(`${base}/api/v1/workspaces`, {
           credentials: 'include',
@@ -44,14 +44,14 @@
         }));
         widget = {
           enabled: true,
-          mode: 'browser-direct',
+          mode: 'browser_direct',
           available: true,
           publicUrl: meta.publicUrl,
           workspaces
         };
         return;
       }
-      widget = await autolandApi.getKetoWidget();
+      widget = await portalApi.getKetoWidget();
     } catch {
       widget = {
         enabled: true,

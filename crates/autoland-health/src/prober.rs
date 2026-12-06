@@ -2,15 +2,16 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use autoland_config::{AppConfig, ConfigStore};
+use autoland_core::{Config, ConfigStore};
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use futures::stream::{self, StreamExt};
+use kronos_http::CancellationToken;
 use metrics::{gauge, histogram};
 use reqwest::Client;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::broadcast;
 use tracing::{debug, warn};
 use url::Url;
 
@@ -95,7 +96,7 @@ impl HealthRegistry {
     }
 
     /// Synchronizes static probe targets from `bookmarks` and `overrides.apps` in `cfg`.
-    pub fn sync_static_targets(&self, cfg: &AppConfig) {
+    pub fn sync_static_targets(&self, cfg: &Config) {
         let mut active_static_ids = HashSet::new();
 
         for bm in &cfg.bookmarks {
@@ -200,7 +201,7 @@ impl HealthRegistry {
 
     /// Executes a single probe cycle across all registered targets.
     pub async fn probe_once(&self, config_store: &ConfigStore) {
-        let cfg = config_store.current();
+        let cfg = config_store.get();
         self.sync_static_targets(&cfg);
         if !cfg.health.enabled {
             return;
@@ -287,31 +288,26 @@ impl HealthRegistry {
 pub fn spawn_prober(
     config_store: ConfigStore,
     registry: HealthRegistry,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 ) {
     tokio::spawn(async move {
         loop {
             registry.probe_once(&config_store).await;
 
-            let interval_secs = config_store.current().health.interval_secs.max(5);
+            let interval_secs = config_store.get().health.interval_secs.max(5);
             let sleep = tokio::time::sleep(Duration::from_secs(interval_secs));
             tokio::select! {
                 () = sleep => {}
-                res = shutdown.changed() => {
-                    if res.is_err() || *shutdown.borrow() {
-                        debug!("health prober shutting down");
-                        break;
-                    }
+                () = shutdown.cancelled() => {
+                    debug!("health prober shutting down");
+                    break;
                 }
             }
         }
     });
 }
 
-fn build_probe_client(
-    config_store: &ConfigStore,
-    cfg: &AppConfig,
-) -> Result<Client, reqwest::Error> {
+fn build_probe_client(config_store: &ConfigStore, cfg: &Config) -> Result<Client, reqwest::Error> {
     let resolver = Arc::new(SsrfSafeResolver::new(config_store.clone()));
     let redirect_policy = if cfg.health.follow_redirects {
         let store = config_store.clone();
@@ -319,7 +315,7 @@ fn build_probe_client(
             if attempt.previous().len() >= 5 {
                 return attempt.stop();
             }
-            if let Ok(policy) = SsrfPolicy::from_config(&store.current().health.ssrf)
+            if let Ok(policy) = SsrfPolicy::from_config(&store.get().health.ssrf)
                 && validate_url_literal_ip(attempt.url(), &policy).is_err()
             {
                 return attempt.error("redirect target blocked by SSRF policy");
@@ -342,7 +338,7 @@ fn build_probe_client(
 async fn probe_single_target(
     client: &Client,
     policy: &SsrfPolicy,
-    cfg: &AppConfig,
+    cfg: &Config,
     target: &ProbeTarget,
 ) -> TargetHealth {
     if target.disabled {
@@ -389,7 +385,7 @@ async fn probe_single_target(
     let start = Instant::now();
     match client.get(parsed).send().await {
         Ok(resp) => {
-            let latency_ms = start.elapsed().as_millis() as u64;
+            let latency_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
             let code = resp.status().as_u16();
             let is_expected = expected.contains(&code);
             let state = if !is_expected {
@@ -414,7 +410,7 @@ async fn probe_single_target(
             }
         }
         Err(err) => {
-            let latency_ms = start.elapsed().as_millis() as u64;
+            let latency_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
             TargetHealth {
                 id: target.id.clone(),
                 state: HealthState::Down,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ClockFormat } from '../types/autoland.js';
+  import type { ClockFormat } from '../types/portal.js';
 
   interface Props {
     username: string;

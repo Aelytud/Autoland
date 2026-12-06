@@ -1,6 +1,6 @@
 use std::net::{IpAddr, SocketAddr};
 
-use autoland_config::{ConfigStore, SsrfConfig};
+use autoland_core::{ConfigStore, SsrfConfig};
 use ipnet::IpNet;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use thiserror::Error;
@@ -146,7 +146,7 @@ impl SsrfSafeResolver {
 impl Resolve for SsrfSafeResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
-        let cfg = self.config_store.current();
+        let cfg = self.config_store.get();
         let ssrf_cfg = cfg.health.ssrf.clone();
 
         Box::pin(async move {

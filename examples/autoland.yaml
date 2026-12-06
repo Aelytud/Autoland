@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=../docs/autoland.schema.json
+# Production: Authentik OIDC login. Secrets come from the environment (Kubernetes Secret):
+#   AUTOLAND_AUTH__SESSION__SECRET        (openssl rand -base64 48)
+#   AUTOLAND_AUTH__OIDC__CLIENT_SECRET
+#   AUTOLAND_WIDGETS__KETO__SHARED_SECRET
+
+server:
+  public_url: "https://autoland.example.com"
+  trusted_proxies: ["10.42.0.0/16"]
+
+telemetry:
+  log_level: info
+
+auth:
+  roles:
+    admin: ["admins", "autoland-admins"]
+  oidc:
+    enabled: true
+    display_name: Authentik
+    issuer_url: "https://auth.example.com/application/o/autoland/"
+    client_id: "autoland-portal"
+    scopes: [openid, profile, email, groups, goauthentik.io/api, offline_access]
+    keep_tokens: true
+    end_session_url: "https://auth.example.com/application/o/autoland/end-session/"
+
+limits:
+  portal_refresh_per_min: 12
+  icons_per_min: 120
+
+portal:
+  title: "Autoland"
+  subtitle: "Homelab Platform Portal"
+  default_density: grid
+  open_links_in_new_tab_default: true
+  authentik_user_settings_url: "https://auth.example.com/if/user/#/settings"
+  authentik_admin_url: "https://auth.example.com/if/admin/"
+
+authentik:
+  internal_url: "http://authentik-server.authentik.svc.cluster.local:9000"
+  public_url: "https://auth.example.com"
+  request_timeout_ms: 5000
+  catalog_cache_ttl_secs: 60
+  icon_proxy:
+    enabled: true
+    allow_external_hosts: false
+    max_size_bytes: 524288
+    cache_ttl_secs: 600
+    max_cache_entries: 256
+
+overrides:
+  hidden_slugs:
+    - autoland
+    - authentik-outpost
+  group_order:
+    - Platform
+    - Productivity
+    - Media
+    - Infrastructure
+  groups:
+    Platform:
+      icon: "i-lucide-cpu"
+    Productivity:
+      icon: "i-lucide-folder-kanban"
+    Media:
+      icon: "i-lucide-film"
+    Infrastructure:
+      icon: "i-lucide-server"
+  apps:
+    keto:
+      group: Platform
+      sort_order: 10
+      tags: ["workspaces", "desktop", "selkies"]
+      badge: "Core"
+      probe_url: "http://keto-server.keto-system.svc.cluster.local:8080/healthz"
+      probe_expected_status: [200]
+    immich:
+      group: Media
+      tags: ["photos", "backup"]
+      probe_url: "http://immich-server.media.svc.cluster.local:2283/api/server/ping"
+
+bookmarks:
+  - id: proxmox-main
+    name: "Proxmox VE"
+    group: Infrastructure
+    url: "https://pve.internal.example.com"
+    icon: "i-lucide-server"
+    description: "Cluster hypervisor management"
+    tags: ["hypervisor", "infra"]
+    badge: "Infra"
+    open_in_new_tab: true
+    allowed_groups: ["admins", "infra-ops"]
+    probe_url: "https://pve.internal.example.com/api2/json/version"
+    probe_expected_status: [200, 401]
+
+health:
+  enabled: true
+  interval_secs: 30
+  timeout_ms: 2500
+  concurrency: 12
+  degraded_threshold_ms: 1200
+  follow_redirects: false
+  expected_statuses: [200, 204, 301, 302, 303, 307, 308, 401]
+  ssrf:
+    block_loopback: true
+    block_link_local: true
+    blocked_cidrs:
+      - "169.254.169.254/32"
+      - "100.100.100.200/32"
+      - "fe80::/10"
+
+widgets:
+  greeting:
+    enabled: true
+    clock_format: 24h
+    show_stats_summary: true
+  keto:
+    enabled: true
+    mode: server_proxy
+    base_url: "http://keto-server.keto-system.svc.cluster.local:8080"
+    public_url: "https://keto.example.com"
+    timeout_ms: 2000
+    # shared secret for Keto forward auth: AUTOLAND_WIDGETS__KETO__SHARED_SECRET

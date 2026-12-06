@@ -1,11 +1,13 @@
-import { pushToast } from '@aelytud/kronos-ui';
-import { autolandApi, extractErrorMessage, isUnauthorizedError } from '../api/autoland.js';
+import { pushToast } from "@aelytud/kronos-ui";
+import { errorMessage } from "@aelytud/kronos-ui";
+import { portalApi } from "../api/portal.js";
+import { session } from "./session.svelte.js";
 import type {
   DensityMode,
-  MeResponse,
   PortalResponse,
-  TargetHealth
-} from '../types/autoland.js';
+  SettingsResponse,
+  TargetHealth,
+} from "../types/portal.js";
 
 interface StoredPortalPrefs {
   pinnedIds: string[];
@@ -15,31 +17,30 @@ interface StoredPortalPrefs {
 
 const MAX_RECENTS = 8;
 
-let me = $state<MeResponse | null>(null);
+let settings = $state<SettingsResponse | null>(null);
 let portal = $state<PortalResponse | null>(null);
-let selectedGroup = $state<string>('All');
+let selectedGroup = $state<string>("All");
 let loading = $state<boolean>(true);
 let refreshing = $state<boolean>(false);
-let authRequired = $state<boolean>(false);
 let error = $state<string | null>(null);
 
 let pinnedIds = $state<string[]>([]);
 let recentIds = $state<string[]>([]);
-let density = $state<DensityMode>('compact');
+let density = $state<DensityMode>("compact");
 let loadedPrefsForUid: string | undefined;
 
 let stopSse: (() => void) | null = null;
 
 function storageKey(uid: string | null): string {
-  return `autoland:portal:prefs:${uid || 'anon'}`;
+  return `autoland:portal:prefs:${uid || "anon"}`;
 }
 
 function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
-  const key = uid || 'anon';
+  const key = uid || "anon";
   if (loadedPrefsForUid === key) return;
   loadedPrefsForUid = key;
 
-  if (typeof localStorage === 'undefined') {
+  if (typeof localStorage === "undefined") {
     pinnedIds = [];
     recentIds = [];
     density = defaultDensity;
@@ -56,13 +57,15 @@ function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
     }
     const parsed = JSON.parse(raw) as Partial<StoredPortalPrefs>;
     pinnedIds = Array.isArray(parsed.pinnedIds)
-      ? parsed.pinnedIds.filter((s): s is string => typeof s === 'string')
+      ? parsed.pinnedIds.filter((s): s is string => typeof s === "string")
       : [];
     recentIds = Array.isArray(parsed.recentIds)
-      ? parsed.recentIds.filter((s): s is string => typeof s === 'string').slice(0, MAX_RECENTS)
+      ? parsed.recentIds
+          .filter((s): s is string => typeof s === "string")
+          .slice(0, MAX_RECENTS)
       : [];
     density =
-      parsed.density === 'compact' || parsed.density === 'grid'
+      parsed.density === "compact" || parsed.density === "grid"
         ? parsed.density
         : defaultDensity;
   } catch {
@@ -73,14 +76,17 @@ function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
 }
 
 function persistPrefs(): void {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === "undefined") return;
   try {
     const payload: StoredPortalPrefs = {
       pinnedIds,
       recentIds,
-      density
+      density,
     };
-    localStorage.setItem(storageKey(me?.principal.uid ?? null), JSON.stringify(payload));
+    localStorage.setItem(
+      storageKey(session.user?.subject ?? null),
+      JSON.stringify(payload),
+    );
   } catch {
     // ignore storage quota errors
   }
@@ -98,21 +104,23 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
     loading = true;
   }
   error = null;
-  authRequired = false;
 
   try {
-    const [meRes, portalRes] = await Promise.all([
-      autolandApi.getMe(),
-      autolandApi.getPortal(forceRefresh)
+    const [settingsRes, portalRes] = await Promise.all([
+      portalApi.getSettings(),
+      portalApi.getPortal(forceRefresh),
     ]);
-    me = meRes;
+    settings = settingsRes;
     portal = portalRes;
-    loadPrefs(meRes.principal.uid, meRes.portal.defaultDensity ?? 'compact');
+    loadPrefs(
+      session.user?.subject ?? null,
+      settingsRes.portal.defaultDensity ?? "compact",
+    );
 
     if (!portalRes.healthEnabled) {
       closeSse();
     } else if (!stopSse) {
-      stopSse = autolandApi.subscribeStatusEvents({
+      stopSse = portalApi.subscribeStatusEvents({
         onSnapshot(snap) {
           if (portal) {
             portal = { ...portal, health: snap };
@@ -122,32 +130,26 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
           if (portal) {
             portal = {
               ...portal,
-              health: { ...portal.health, [update.id]: update }
+              health: { ...portal.health, [update.id]: update },
             };
           }
-        }
+        },
       });
     }
     if (forceRefresh) {
-      pushToast({ title: 'Catalog refreshed', tone: 'success' });
+      pushToast({ title: "Catalog refreshed", tone: "success" });
     }
   } catch (err) {
-    if (isUnauthorizedError(err)) {
-      closeSse();
-      authRequired = true;
-      me = null;
-      portal = null;
-    } else {
-      error = extractErrorMessage(err);
-    }
+    // 401 is handled by the API client (redirect to /login).
+    error = errorMessage(err);
   } finally {
     loading = false;
     refreshing = false;
   }
 }
 
-export function getMeState(): MeResponse | null {
-  return me;
+export function getSettings(): SettingsResponse | null {
+  return settings;
 }
 
 export function getPortalState(): PortalResponse | null {
@@ -168,10 +170,6 @@ export function isPortalLoading(): boolean {
 
 export function isPortalRefreshing(): boolean {
   return refreshing;
-}
-
-export function isAuthRequired(): boolean {
-  return authRequired;
 }
 
 export function getPortalError(): string | null {
@@ -204,11 +202,14 @@ export function togglePin(id: string): void {
 }
 
 export function recordLaunch(id: string): void {
-  recentIds = [id, ...recentIds.filter((item) => item !== id)].slice(0, MAX_RECENTS);
+  recentIds = [id, ...recentIds.filter((item) => item !== id)].slice(
+    0,
+    MAX_RECENTS,
+  );
   persistPrefs();
 }
 
 export function toggleDensity(): void {
-  density = density === 'grid' ? 'compact' : 'grid';
+  density = density === "grid" ? "compact" : "grid";
   persistPrefs();
 }

@@ -10,8 +10,8 @@ description = "Authentik v3 Applications API client, YAML overlay merger, and ha
 [dependencies]
 chrono.workspace = true
 dashmap.workspace = true
-autoland-auth.workspace = true
-autoland-config.workspace = true
+kronos-auth.workspace = true
+autoland-core.workspace = true
 autoland-health.workspace = true
 futures.workspace = true
 metrics.workspace = true
@@ -25,3 +25,6 @@ url.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+
+[lints]
+workspace = true

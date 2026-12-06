@@ -10,7 +10,8 @@ description = "SSRF-safe asynchronous HTTP/HTTPS health prober and registry for 
 [dependencies]
 chrono.workspace = true
 dashmap.workspace = true
-autoland-config.workspace = true
+autoland-core.workspace = true
+kronos-http.workspace = true
 futures.workspace = true
 ipnet.workspace = true
 metrics.workspace = true
@@ -23,3 +24,6 @@ url.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
+
+[lints]
+workspace = true

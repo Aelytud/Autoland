@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=../docs/autoland.schema.json
+# Behind the Authentik proxy outpost (forward auth). Secrets from the environment:
+#   AUTOLAND_AUTHENTIK__API_TOKEN                 (read-only API token for check_access)
+#   AUTOLAND_AUTH__FORWARD_AUTH__SHARED_SECRET    (optional, injected by the ingress)
+
+server:
+  public_url: "https://autoland.example.com"
+  trusted_proxies: ["10.42.0.0/16"]
+
+auth:
+  roles:
+    admin: ["admins", "autoland-admins"]
+  forward_auth:
+    enabled: true
+    trusted_proxies: ["10.42.0.0/16"]
+
+portal:
+  title: "Autoland"
+  subtitle: "Homelab Platform Portal"
+  default_density: grid
+  open_links_in_new_tab_default: true
+  authentik_user_settings_url: "https://auth.example.com/if/user/#/settings"
+  authentik_admin_url: "https://auth.example.com/if/admin/"
+
+authentik:
+  internal_url: "http://authentik-server.authentik.svc.cluster.local:9000"
+  public_url: "https://auth.example.com"
+  # Replace or inject via AUTOLAND_AUTHENTIK_API_TOKEN in production
+  api_token: "example-only-replace-via-AUTOLAND_AUTHENTIK_API_TOKEN"
+  catalog_cache_ttl_secs: 60
+  user_access_cache_ttl_secs: 30
+  check_access_concurrency: 10
+
+overrides:
+  hidden_slugs:
+    - autoland
+  group_order:
+    - Platform
+    - Productivity
+    - Media
+
+health:
+  enabled: true
+  interval_secs: 30
+  follow_redirects: false
+  expected_statuses: [200, 204, 301, 302, 303, 307, 308, 401]
+
+widgets:
+  greeting:
+    enabled: true
+    clock_format: 24h
+    show_stats_summary: true
+  keto:
+    enabled: false

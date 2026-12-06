@@ -1,20 +1,27 @@
+#![allow(clippy::unwrap_used)]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoland_auth::{AuthenticatedUser, OidcTokens, Principal};
 use autoland_authentik::{
     AppSource, AuthentikClient, AuthentikError, IconProxy, merge_portal_catalog,
 };
-use autoland_config::{AppConfig, AppOverride, AuthMode, BookmarkConfig, OverridesConfig};
+use autoland_core::{AppOverride, BookmarkConfig, Config, OverridesConfig};
 use axum::extract::{Path, Query};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router};
+use kronos_auth::{AuthMethod, Principal};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::net::TcpListener;
+
+fn principal(subject: &str, username: &str, group: &str, method: AuthMethod) -> Principal {
+    let roles = BTreeMap::from([("admin".to_string(), vec!["admins".to_string()])]);
+    Principal::new(subject, username, vec![group.to_string()], method, &roles)
+}
 
 #[derive(Deserialize)]
 struct AppsQuery {
@@ -158,8 +165,7 @@ async fn spawn_mock_authentik() -> (String, Arc<AtomicUsize>, tokio::task::JoinH
 async fn oidc_catalog_pagination_overlay_and_rbac_bookmarks() {
     let (base_url, _calls, handle) = spawn_mock_authentik().await;
 
-    let mut cfg = AppConfig::default();
-    cfg.auth.mode = AuthMode::Oidc;
+    let mut cfg = Config::default();
     cfg.authentik.internal_url = base_url;
     cfg.overrides = OverridesConfig {
         hidden_slugs: vec!["autoland".to_string()],
@@ -194,30 +200,16 @@ async fn oidc_catalog_pagination_overlay_and_rbac_bookmarks() {
     ];
 
     let client = AuthentikClient::new(5000).unwrap();
-    let user = AuthenticatedUser {
-        principal: Principal {
-            uid: "u-1".to_string(),
-            username: "bob".to_string(),
-            email: Some("bob@example.com".to_string()),
-            groups: vec!["users".to_string()],
-            is_admin: false,
-        },
-        oidc_tokens: Some(OidcTokens {
-            access_token: "user-oidc-token".to_string(),
-            refresh_token: None,
-            expires_at: 9_999_999_999,
-        }),
-        auth_mode: AuthMode::Oidc,
-    };
+    let user = principal("u-1", "bob", "users", AuthMethod::Oidc);
 
     let raw_apps = client
-        .fetch_user_applications(&user, &cfg, false)
+        .fetch_user_applications(&user, Some("user-oidc-token"), &cfg, false)
         .await
         .unwrap();
     // Pagination fetched keto + autoland
     assert_eq!(raw_apps.len(), 2);
 
-    let merged = merge_portal_catalog(raw_apps, &user.principal, &cfg);
+    let merged = merge_portal_catalog(raw_apps, &user, &cfg);
     // `autoland` hidden, `proxmox` excluded because user lacks `admins`
     let slugs: Vec<&str> = merged.apps.iter().map(|a| a.slug.as_str()).collect();
     assert_eq!(slugs, vec!["docs", "keto"]);
@@ -239,28 +231,17 @@ async fn oidc_catalog_pagination_overlay_and_rbac_bookmarks() {
 async fn trusted_proxy_check_access_filters_per_user_and_supports_cache_refresh() {
     let (base_url, calls, handle) = spawn_mock_authentik().await;
 
-    let mut cfg = AppConfig::default();
-    cfg.auth.mode = AuthMode::TrustedProxy;
+    let mut cfg = Config::default();
     cfg.authentik.internal_url = base_url;
     cfg.authentik.api_token = Some("ro-service-token".to_string());
     cfg.authentik.catalog_cache_ttl_secs = 60;
     cfg.authentik.user_access_cache_ttl_secs = 30;
 
     let client = AuthentikClient::new(5000).unwrap();
-    let bob = AuthenticatedUser {
-        principal: Principal {
-            uid: "202".to_string(),
-            username: "bob".to_string(),
-            email: None,
-            groups: vec!["users".to_string()],
-            is_admin: false,
-        },
-        oidc_tokens: None,
-        auth_mode: AuthMode::TrustedProxy,
-    };
+    let bob = principal("202", "bob", "users", AuthMethod::ForwardAuth);
 
     let bob_apps = client
-        .fetch_user_applications(&bob, &cfg, false)
+        .fetch_user_applications(&bob, None, &cfg, false)
         .await
         .unwrap();
     assert_eq!(bob_apps.len(), 1);
@@ -273,32 +254,22 @@ async fn trusted_proxy_check_access_filters_per_user_and_supports_cache_refresh(
 
     // Cached second call does not hit Authentik list endpoint
     let _ = client
-        .fetch_user_applications(&bob, &cfg, false)
+        .fetch_user_applications(&bob, None, &cfg, false)
         .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // Forced refresh bypasses cache
     let _ = client
-        .fetch_user_applications(&bob, &cfg, true)
+        .fetch_user_applications(&bob, None, &cfg, true)
         .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 
     // Admin user `alice` (pk 101) sees both Immich and Admin Panel
-    let alice = AuthenticatedUser {
-        principal: Principal {
-            uid: "101".to_string(),
-            username: "alice".to_string(),
-            email: None,
-            groups: vec!["admins".to_string()],
-            is_admin: true,
-        },
-        oidc_tokens: None,
-        auth_mode: AuthMode::TrustedProxy,
-    };
+    let alice = principal("101", "alice", "admins", AuthMethod::ForwardAuth);
     let alice_apps = client
-        .fetch_user_applications(&alice, &cfg, false)
+        .fetch_user_applications(&alice, None, &cfg, false)
         .await
         .unwrap();
     assert_eq!(alice_apps.len(), 2);
@@ -309,7 +280,7 @@ async fn trusted_proxy_check_access_filters_per_user_and_supports_cache_refresh(
 #[tokio::test]
 async fn icon_proxy_validates_origin_size_theme_and_svg_flag() {
     let (base_url, _calls, handle) = spawn_mock_authentik().await;
-    let mut cfg = AppConfig::default();
+    let mut cfg = Config::default();
     cfg.authentik.internal_url = base_url;
 
     let proxy = IconProxy::new(5000).unwrap();

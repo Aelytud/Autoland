@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use autoland_auth::Principal;
-use autoland_config::{AppConfig, KetoWidgetMode};
+use autoland_core::{Config, KetoWidgetMode};
+use kronos_auth::Principal;
 use reqwest::Client;
 use reqwest::header::{HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
@@ -98,7 +98,7 @@ impl KetoClient {
 
     /// Queries Keto in `server-proxy` mode or returns `browser-direct` / disabled metadata.
     /// Always degrades gracefully (`available: false`, empty list) if Keto is unreachable.
-    pub async fn fetch_widget(&self, principal: &Principal, cfg: &AppConfig) -> KetoWidgetResponse {
+    pub async fn fetch_widget(&self, principal: &Principal, cfg: &Config) -> KetoWidgetResponse {
         let widget = &cfg.widgets.keto;
         if !widget.enabled {
             return KetoWidgetResponse {
@@ -141,20 +141,19 @@ impl KetoClient {
             .get(&endpoint)
             .timeout(Duration::from_millis(widget.timeout_ms.max(200)))
             .header("X-authentik-username", &principal.username)
-            .header("X-authentik-uid", &principal.uid)
+            .header("X-authentik-uid", &principal.subject)
             .header("X-authentik-groups", principal.groups.join("|"));
 
         if let Some(ref email) = principal.email {
             req = req.header("X-authentik-email", email);
         }
 
-        if let (Some(hdr_name), Some(hdr_val)) = (
-            widget.trusted_proxy_header_secret_name.as_deref(),
-            widget.trusted_proxy_header_secret_value.as_deref(),
-        ) && let (Ok(name), Ok(val)) = (
-            HeaderName::from_bytes(hdr_name.trim().as_bytes()),
-            HeaderValue::from_str(hdr_val.trim()),
-        ) {
+        if let Some(hdr_val) = widget.shared_secret.as_deref()
+            && let (Ok(name), Ok(val)) = (
+                HeaderName::from_bytes(widget.shared_secret_header.trim().as_bytes()),
+                HeaderValue::from_str(hdr_val.trim()),
+            )
+        {
             req = req.header(name, val);
         }
 

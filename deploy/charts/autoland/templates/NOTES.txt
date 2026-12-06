@@ -1,10 +1,8 @@
-Autoland has been deployed to namespace '{{ .Release.Namespace }}'.
+{{ .Chart.Name }} {{ .Chart.AppVersion }} deployed to namespace {{ .Release.Namespace }}.
 
-Auth mode:   {{ .Values.auth.mode }}
-Portal URL:  {{ .Values.server.publicUrl }}
-Health API:  enabled={{ .Values.health.enabled }} (interval={{ .Values.health.intervalSecs }}s)
-Keto widget: enabled={{ .Values.widgets.keto.enabled }} (mode={{ .Values.widgets.keto.mode }})
+  URL:     {{ dig "server" "public_url" "(config.server.public_url not set)" .Values.config }}
+  Config:  ConfigMap {{ include "app.fullname" . }}-config → /etc/{{ .Chart.Name }}/{{ .Chart.Name }}.yaml
+  Secrets: {{ if include "app.hasSecret" . }}Secret {{ include "app.secretName" . }} (env){{ else }}none – set secrets.existingSecret{{ end }}
 
-Verify rollout:
-  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "autoland.fullname" . }}-server
-  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "autoland.fullname" . }}-web
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "app.fullname" . }}-server
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "app.fullname" . }}-server

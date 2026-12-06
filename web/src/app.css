@@ -148,13 +148,6 @@
   color: var(--ink);
 }
 
-.e-auth-gate {
-  margin: auto;
-  width: 100%;
-  max-width: 400px;
-  padding: var(--space-6);
-}
-
 .e-keto-strip {
   display: flex;
   align-items: center;

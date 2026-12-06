@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use autoland_auth::{AuthenticatedUser, Principal};
-use autoland_config::{AppConfig, AuthMode};
+use autoland_core::Config;
 use dashmap::DashMap;
 use futures::stream::{self, StreamExt};
+use kronos_auth::{AuthMethod, Principal};
 use metrics::{counter, histogram};
 use reqwest::Client;
 use reqwest::redirect::Policy;
@@ -65,28 +65,22 @@ impl AuthentikClient {
     /// Fetches all applications visible to `user` according to the active [`AuthMode`].
     pub async fn fetch_user_applications(
         &self,
-        user: &AuthenticatedUser,
-        cfg: &AppConfig,
+        principal: &Principal,
+        access_token: Option<&str>,
+        cfg: &Config,
         force_refresh: bool,
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
-        match user.auth_mode {
-            AuthMode::Dev => Ok(build_dev_applications(cfg, &user.principal)),
-            AuthMode::Oidc => {
-                let tokens = user.oidc_tokens.as_ref().ok_or_else(|| {
-                    AuthentikError::MissingCredentials(
-                        "OIDC access token missing from session".to_string(),
-                    )
-                })?;
-                self.fetch_oidc_applications(
-                    &user.principal,
-                    &tokens.access_token,
-                    cfg,
-                    force_refresh,
-                )
-                .await
+        match (principal.method, access_token) {
+            // Development: fixture applications, no Authentik required.
+            (AuthMethod::Dev, _) => Ok(build_dev_applications(cfg, principal)),
+            // OIDC login: list the applications with the user's own Authentik token.
+            (_, Some(token)) => {
+                self.fetch_oidc_applications(principal, token, cfg, force_refresh)
+                    .await
             }
-            AuthMode::TrustedProxy => {
-                self.fetch_trusted_proxy_applications(&user.principal, cfg, force_refresh)
+            // Forward auth, local accounts, API tokens: service token + per-app check_access.
+            _ => {
+                self.fetch_trusted_proxy_applications(principal, cfg, force_refresh)
                     .await
             }
         }
@@ -96,10 +90,10 @@ impl AuthentikClient {
         &self,
         principal: &Principal,
         access_token: &str,
-        cfg: &AppConfig,
+        cfg: &Config,
         force_refresh: bool,
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
-        let cache_key = format!("oidc:{}", principal.uid);
+        let cache_key = format!("oidc:{}", principal.subject);
         let ttl = cfg.authentik.user_access_cache_ttl_secs;
         if !force_refresh
             && ttl > 0
@@ -134,7 +128,7 @@ impl AuthentikClient {
     async fn fetch_trusted_proxy_applications(
         &self,
         principal: &Principal,
-        cfg: &AppConfig,
+        cfg: &Config,
         force_refresh: bool,
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
         let access_key = format!("tp:{}", principal.username);
@@ -379,7 +373,7 @@ async fn check_app_access(
 }
 
 /// Resolves the Authentik base URL (preferring `internalUrl`, falling back to `publicUrl`).
-pub fn resolve_api_base(cfg: &AppConfig) -> Result<Url, AuthentikError> {
+pub fn resolve_api_base(cfg: &Config) -> Result<Url, AuthentikError> {
     let raw = if !cfg.authentik.internal_url.trim().is_empty() {
         cfg.authentik.internal_url.trim()
     } else if !cfg.authentik.public_url.trim().is_empty() {
@@ -418,19 +412,18 @@ fn expand_app_placeholders(app: &mut AuthentikApplication, principal: &Principal
     }
 }
 
-/// Builds fixture applications for `auth.mode = dev`.
+/// Builds fixture applications for `auth.dev` users (`authentik.dev_apps`).
 #[must_use]
-pub fn build_dev_applications(cfg: &AppConfig, principal: &Principal) -> Vec<AuthentikApplication> {
-    if !cfg.auth.dev.dev_apps.is_empty() {
+pub fn build_dev_applications(cfg: &Config, principal: &Principal) -> Vec<AuthentikApplication> {
+    if !cfg.authentik.dev_apps.is_empty() {
         let allowed_groups: HashSet<&str> = principal.groups.iter().map(String::as_str).collect();
         return cfg
-            .auth
-            .dev
+            .authentik
             .dev_apps
             .iter()
             .filter(|f| {
                 f.allowed_groups.is_empty()
-                    || principal.is_admin
+                    || principal.is_admin()
                     || f.allowed_groups
                         .iter()
                         .any(|g| allowed_groups.contains(g.as_str()))

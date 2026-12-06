@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use autoland_config::AppConfig;
+use autoland_core::Config;
 use autoland_health::ssrf::{SsrfPolicy, validate_ip, validate_url_literal_ip};
 use dashmap::DashMap;
 use futures::StreamExt;
@@ -51,7 +51,7 @@ impl IconProxy {
         &self,
         raw_icon: &str,
         theme: &str,
-        cfg: &AppConfig,
+        cfg: &Config,
     ) -> Result<IconAsset, AuthentikError> {
         let proxy_cfg = &cfg.authentik.icon_proxy;
         if !proxy_cfg.enabled {
@@ -130,14 +130,13 @@ impl IconProxy {
             .headers()
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .map(|ct| {
+            .map_or_default(|ct| {
                 ct.split(';')
                     .next()
                     .unwrap_or("")
                     .trim()
                     .to_ascii_lowercase()
-            })
-            .unwrap_or_default();
+            });
 
         if !is_allowed_image_mime(&content_type) {
             return Err(AuthentikError::Icon {
@@ -147,7 +146,7 @@ impl IconProxy {
         }
 
         if let Some(len) = resp.content_length()
-            && len as usize > proxy_cfg.max_size_bytes
+            && usize::try_from(len).map_or(true, |len| len > proxy_cfg.max_size_bytes)
         {
             return Err(AuthentikError::Icon {
                 status: 413,
@@ -217,7 +216,7 @@ impl IconProxy {
 }
 
 /// Resolves relative `/media/...` paths against Authentik and substitutes `%(theme)s`.
-pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &AppConfig) -> Result<Url, AuthentikError> {
+pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &Config) -> Result<Url, AuthentikError> {
     let substituted = raw.trim().replace("%(theme)s", theme);
     if substituted.starts_with("http://") || substituted.starts_with("https://") {
         return Url::parse(&substituted).map_err(|e| AuthentikError::Icon {
@@ -253,7 +252,7 @@ pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &AppConfig) -> Result<Url, 
         })
 }
 
-fn matches_authentik_origin(target: &Url, cfg: &AppConfig) -> bool {
+fn matches_authentik_origin(target: &Url, cfg: &Config) -> bool {
     let Some(target_host) = target.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
@@ -276,7 +275,7 @@ fn matches_authentik_origin(target: &Url, cfg: &AppConfig) -> bool {
     false
 }
 
-fn is_allowed_icon_origin(target: &Url, cfg: &AppConfig) -> bool {
+fn is_allowed_icon_origin(target: &Url, cfg: &Config) -> bool {
     if !matches!(target.scheme(), "http" | "https") || !target.has_host() {
         return false;
     }

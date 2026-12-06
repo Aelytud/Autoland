@@ -1,16 +1,7 @@
-export type AuthMode = 'oidc' | 'trusted-proxy' | 'dev';
-export type DensityMode = 'grid' | 'compact';
-export type ClockFormat = '24h' | '12h';
-export type HealthState = 'up' | 'degraded' | 'down' | 'unknown' | 'disabled';
-export type AppSource = 'authentik' | 'bookmark';
-
-export interface Principal {
-  uid: string;
-  username: string;
-  email: string | null;
-  groups: string[];
-  isAdmin: boolean;
-}
+export type DensityMode = "grid" | "compact";
+export type ClockFormat = "24h" | "12h";
+export type HealthState = "up" | "degraded" | "down" | "unknown" | "disabled";
+export type AppSource = "authentik" | "bookmark";
 
 export interface PortalMetadataDto {
   title: string;
@@ -22,7 +13,7 @@ export interface PortalMetadataDto {
 
 export interface KetoWidgetMetaDto {
   enabled: boolean;
-  mode: 'server-proxy' | 'browser-direct';
+  mode: "server_proxy" | "browser_direct";
   publicUrl: string | null;
 }
 
@@ -33,9 +24,8 @@ export interface WidgetMetadataDto {
   keto: KetoWidgetMetaDto;
 }
 
-export interface MeResponse {
-  principal: Principal;
-  authMode: AuthMode;
+/** `GET /api/v1/settings` – the user comes from `session.user`. */
+export interface SettingsResponse {
   portal: PortalMetadataDto;
   widgets: WidgetMetadataDto;
 }
@@ -94,7 +84,7 @@ export interface KetoWorkspaceSummary {
 
 export interface KetoWidgetResponse {
   enabled: boolean;
-  mode: 'server-proxy' | 'browser-direct';
+  mode: "server_proxy" | "browser_direct";
   available: boolean;
   publicUrl: string | null;
   workspaces: KetoWorkspaceSummary[];
