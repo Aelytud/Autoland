@@ -3,6 +3,7 @@ name = "autoland-health"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+publish.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "SSRF-safe asynchronous HTTP/HTTPS health prober and registry for Autoland"
