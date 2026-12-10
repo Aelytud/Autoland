@@ -1,12 +1,14 @@
 use std::io::BufRead as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
-use autoland_core::{Config, ConfigStore};
+use autoland_core::{Config, ConfigStore, build_rbac_service};
 use autoland_health::{HealthRegistry, spawn_prober};
 use autoland_server::AppState;
 use clap::{Parser, Subcommand};
 use kronos_config::{AppConfig as _, Source};
+use kronos_rbac::{FileRbacStore, MemoryRbacStore, RbacStore};
 use metrics::counter;
 
 #[derive(Debug, Parser)]
@@ -105,10 +107,20 @@ async fn serve(source: Source) -> anyhow::Result<()> {
     }
     spawn_prober(config.clone(), health.clone(), shutdown.clone());
 
+    let rbac_store: Arc<dyn RbacStore> = match &cfg.rbac_store_path {
+        Some(path) => Arc::new(FileRbacStore::open_or_fallback(path)),
+        None => Arc::new(MemoryRbacStore::new()),
+    };
+    let rbac = build_rbac_service(rbac_store, &cfg);
+    rbac.ensure_defaults()
+        .await
+        .context("failed to initialize RBAC groups")?;
+
     let auth = kronos_auth::Auth::builder(cfg.auth.clone(), &cfg.server)
+        .permission_resolver(Arc::new(rbac.clone()))
         .build()
         .context("failed to initialize authentication")?;
-    let state = AppState::build(config, health)?;
+    let state = AppState::build(config, health, rbac)?;
 
     kronos_http::Server::new(cfg.server.clone())
         .with_metrics(metrics)

@@ -13,6 +13,7 @@ pub use state::AppState;
 
 /// Builds the API router (wrap it with `Auth::install` and serve it with `kronos_http::Server`).
 pub fn router(state: AppState) -> Router {
+    let rbac_router = kronos_rbac::router(state.rbac.clone());
     Router::new()
         .route("/api/v1/settings", get(routes::get_settings))
         .route("/api/v1/portal", get(routes::get_portal))
@@ -21,4 +22,5 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/status/events", get(routes::sse_status_events))
         .route("/api/v1/widgets/keto", get(routes::get_keto_widget))
         .with_state(state)
+        .merge(rbac_router)
 }

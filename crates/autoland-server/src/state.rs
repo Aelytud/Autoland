@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
 use autoland_authentik::{AuthentikClient, IconProxy};
-use autoland_core::{Config, ConfigStore};
+use autoland_core::{Config, ConfigStore, build_rbac_service};
 use autoland_health::HealthRegistry;
 use dashmap::DashMap;
+use kronos_rbac::{MemoryRbacStore, RbacService};
 
 use crate::keto::KetoClient;
 use crate::rate_limit::UserRateLimiter;
@@ -18,12 +19,17 @@ pub struct AppState {
     pub health: HealthRegistry,
     pub keto: KetoClient,
     pub rate_limiter: UserRateLimiter,
+    pub rbac: RbacService,
     pub sse_per_user: Arc<DashMap<String, usize>>,
     pub sse_total: Arc<AtomicUsize>,
 }
 
 impl AppState {
-    pub fn build(config: ConfigStore, health: HealthRegistry) -> anyhow::Result<Self> {
+    pub fn build(
+        config: ConfigStore,
+        health: HealthRegistry,
+        rbac: RbacService,
+    ) -> anyhow::Result<Self> {
         let cfg = config.get();
         let authentik = AuthentikClient::new(cfg.authentik.request_timeout_ms)?;
         let icon_proxy = IconProxy::new(cfg.authentik.request_timeout_ms)?;
@@ -36,13 +42,15 @@ impl AppState {
             health,
             keto: KetoClient::new(),
             rate_limiter: UserRateLimiter::new(),
+            rbac,
             sse_per_user: Arc::new(DashMap::new()),
             sse_total: Arc::new(AtomicUsize::new(0)),
         })
     }
 
-    /// Convenience constructor for tests using a fixed [`Config`].
+    /// Convenience constructor for tests using a fixed [`Config`] and an in-memory RBAC store.
     pub fn for_tests(cfg: Config) -> anyhow::Result<Self> {
-        Self::build(ConfigStore::fixed(cfg), HealthRegistry::new())
+        let rbac = build_rbac_service(Arc::new(MemoryRbacStore::new()), &cfg);
+        Self::build(ConfigStore::fixed(cfg), HealthRegistry::new(), rbac)
     }
 }

@@ -1,20 +1,25 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use ipnet::IpNet;
 use kronos_auth::AuthConfig;
 use kronos_config::Validator;
 use kronos_http::ServerConfig;
+use kronos_rbac::RbacConfig;
 use kronos_telemetry::TelemetryConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
 /// Root configuration (`autoland.yaml`). See `docs/configuration.md`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub server: ServerConfig,
     pub auth: AuthConfig,
+    #[serde(default = "crate::rbac::default_rbac_config")]
+    pub rbac: RbacConfig,
+    pub rbac_store_path: Option<PathBuf>,
     pub telemetry: TelemetryConfig,
     pub limits: LimitsConfig,
     pub portal: PortalConfig,
@@ -23,6 +28,25 @@ pub struct Config {
     pub bookmarks: Vec<BookmarkConfig>,
     pub health: HealthConfig,
     pub widgets: WidgetsConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            server: ServerConfig::default(),
+            auth: AuthConfig::default(),
+            rbac: crate::rbac::default_rbac_config(),
+            rbac_store_path: None,
+            telemetry: TelemetryConfig::default(),
+            limits: LimitsConfig::default(),
+            portal: PortalConfig::default(),
+            authentik: AuthentikConfig::default(),
+            overrides: OverridesConfig::default(),
+            bookmarks: Vec::new(),
+            health: HealthConfig::default(),
+            widgets: WidgetsConfig::default(),
+        }
+    }
 }
 
 /// Per-user request limits.

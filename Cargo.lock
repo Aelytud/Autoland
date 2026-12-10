@@ -163,7 +163,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoland-authentik"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "autoland-core",
  "autoland-health",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "autoland-core",
@@ -194,6 +194,7 @@ dependencies = [
  "kronos-auth",
  "kronos-config",
  "kronos-http",
+ "kronos-rbac",
  "kronos-telemetry",
  "metrics",
  "tokio",
@@ -202,12 +203,13 @@ dependencies = [
 
 [[package]]
 name = "autoland-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ipnet",
  "kronos-auth",
  "kronos-config",
  "kronos-http",
+ "kronos-rbac",
  "kronos-telemetry",
  "schemars 1.2.3",
  "serde",
@@ -216,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-health"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "autoland-core",
  "axum",
@@ -236,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "autoland-authentik",
@@ -250,6 +252,7 @@ dependencies = [
  "kronos-auth",
  "kronos-config",
  "kronos-http",
+ "kronos-rbac",
  "metrics",
  "reqwest",
  "serde",
@@ -1709,8 +1712,8 @@ dependencies = [
 
 [[package]]
 name = "kronos-auth"
-version = "0.1.0"
-source = "git+https://github.com/Aelytud/KronosUI?tag=v0.1.0#3e20fb163d00396b82249f7026b1817cad01293b"
+version = "0.2.0"
+source = "git+https://github.com/Aelytud/KronosUI?tag=v0.2.0#349f0339cdeff50d1bf97b36d411c849d1ceb090"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1742,8 +1745,8 @@ dependencies = [
 
 [[package]]
 name = "kronos-config"
-version = "0.1.0"
-source = "git+https://github.com/Aelytud/KronosUI?tag=v0.1.0#3e20fb163d00396b82249f7026b1817cad01293b"
+version = "0.2.0"
+source = "git+https://github.com/Aelytud/KronosUI?tag=v0.2.0#349f0339cdeff50d1bf97b36d411c849d1ceb090"
 dependencies = [
  "figment",
  "notify",
@@ -1758,8 +1761,8 @@ dependencies = [
 
 [[package]]
 name = "kronos-http"
-version = "0.1.0"
-source = "git+https://github.com/Aelytud/KronosUI?tag=v0.1.0#3e20fb163d00396b82249f7026b1817cad01293b"
+version = "0.2.0"
+source = "git+https://github.com/Aelytud/KronosUI?tag=v0.2.0#349f0339cdeff50d1bf97b36d411c849d1ceb090"
 dependencies = [
  "anyhow",
  "axum",
@@ -1781,9 +1784,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kronos-rbac"
+version = "0.2.0"
+source = "git+https://github.com/Aelytud/KronosUI?tag=v0.2.0#349f0339cdeff50d1bf97b36d411c849d1ceb090"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "kronos-auth",
+ "kronos-http",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "kronos-telemetry"
-version = "0.1.0"
-source = "git+https://github.com/Aelytud/KronosUI?tag=v0.1.0#3e20fb163d00396b82249f7026b1817cad01293b"
+version = "0.2.0"
+source = "git+https://github.com/Aelytud/KronosUI?tag=v0.2.0#349f0339cdeff50d1bf97b36d411c849d1ceb090"
 dependencies = [
  "metrics-exporter-prometheus",
  "schemars 1.2.3",

@@ -59,6 +59,11 @@
   const isDark = $derived(
     activeTheme !== 'light'
   );
+  const canRead = $derived(session.isAdmin || session.can('apps.read'));
+  const canRefresh = $derived(session.isAdmin || session.can('apps.refresh'));
+  const autolandGroups = $derived(
+    (session.user?.groups ?? []).filter((g) => g.startsWith('grp-autoland-'))
+  );
 
   $effect(() => {
     void isDark;
@@ -215,7 +220,8 @@
       ),
       registerHotkey('r', () => void loadPortal(true), {
         label: 'Refresh catalog',
-        group: 'Actions'
+        group: 'Actions',
+        when: () => canRefresh
       }),
       registerHotkey('v', () => toggleDensity(), {
         label: 'Toggle Table / Grid',
@@ -316,6 +322,7 @@
             size="sm"
             icon="refresh"
             loading={refreshing}
+            disabled={!canRefresh}
             onclick={() => void loadPortal(true)}
           >
             Refresh
@@ -332,6 +339,17 @@
       </PageHeader>
 
       <div class="u-main-body">
+        {#if session.user && !canRead}
+          <Callout tone="warning" word="No permissions">
+            Your account does not currently have the <span class="u-mono">apps.read</span> permission.
+            {#if autolandGroups.length > 0}
+              Your Authentik groups (<span class="u-mono">{autolandGroups.join(', ')}</span>) were discovered and can be granted access in <span class="u-mono">Access & permissions</span>.
+            {:else}
+              Ask an administrator to add you to <span class="u-mono">grp-autoland-access</span> or another <span class="u-mono">grp-autoland-*</span> group in Authentik.
+            {/if}
+          </Callout>
+        {/if}
+
         {#if settings.widgets.greetingEnabled}
           <GreetingBar
             username={session.name}

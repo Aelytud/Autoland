@@ -16,6 +16,7 @@ dashmap.workspace = true
 kronos-auth.workspace = true
 kronos-config.workspace = true
 kronos-http.workspace = true
+kronos-rbac.workspace = true
 autoland-authentik.workspace = true
 autoland-core.workspace = true
 autoland-health.workspace = true

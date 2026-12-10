@@ -4,12 +4,8 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
-    Button,
     KronosShell,
-    Status,
-    UserRow,
     getKronosTheme,
-    type AelytudAppEntry,
     type CommandGroup,
     type NavGroupDef,
     type StatusLineSegment
@@ -51,7 +47,11 @@
   $effect(() => {
     if (onLogin) return;
     void session.load().then((user) => {
-      if (user) void loadPortal(false);
+      if (user) {
+        if (session.isAdmin || session.can('apps.read')) {
+          void loadPortal(false);
+        }
+      }
     });
     return () => {
       closeSse();
@@ -72,13 +72,7 @@
   const refreshing = $derived(isPortalRefreshing());
   const currentPath = $derived(page.url.pathname);
   const activeTheme = $derived(getKronosTheme());
-
-  const apps: AelytudAppEntry[] = [
-    { id: 'autoland', name: 'Autoland', href: '/', icon: 'home', description: 'Portal' },
-    { id: 'keto', name: 'Keto', href: '#keto', icon: 'terminal', description: 'Workspaces' },
-    { id: 'halcyon', name: 'Halcyon', href: '#halcyon', icon: 'server', description: 'Game panel' },
-    { id: 'homemanager', name: 'Homemanager', href: '#homemanager', icon: 'activity', description: 'Smart home' }
-  ];
+  const canRefresh = $derived(session.isAdmin || session.can('apps.refresh'));
 
   const healthSummary = $derived.by(() => {
     const list = portal?.apps ?? [];
@@ -153,26 +147,31 @@
     }
 
     if (session.user) {
+      const layoutItems: NavGroupDef['items'] = [
+        {
+          label: density === 'compact' ? 'Table view' : 'Grid view',
+          shortcut: 'v',
+          onClick: () => toggleDensity()
+        }
+      ];
+      if (canRefresh) {
+        layoutItems.push({
+          label: refreshing ? 'Refreshing…' : 'Refresh catalog',
+          shortcut: 'r',
+          onClick: () => void loadPortal(true)
+        });
+      }
+      if (session.canViewAccess) {
+        layoutItems.push({
+          label: 'Access & permissions',
+          href: '/access',
+          active: currentPath === '/access',
+          shortcut: 'g x'
+        });
+      }
       groups.push({
-        title: 'Layout',
-        items: [
-          {
-            label: density === 'compact' ? 'Table view' : 'Grid view',
-            shortcut: 'v',
-            onClick: () => toggleDensity()
-          },
-          {
-            label: refreshing ? 'Refreshing…' : 'Refresh catalog',
-            shortcut: 'r',
-            onClick: () => void loadPortal(true)
-          },
-          {
-            label: 'Appearance',
-            href: '/appearance',
-            active: currentPath === '/appearance',
-            shortcut: 'g t'
-          }
-        ]
+        title: 'Portal',
+        items: layoutItems
       });
     }
 
@@ -194,22 +193,28 @@
 
     const actions: CommandGroup['items'] = [
       {
+        label: density === 'compact' ? 'Switch to Grid view' : 'Switch to Table view',
+        shortcut: 'v',
+        onRun: () => toggleDensity()
+      }
+    ];
+
+    if (canRefresh) {
+      actions.unshift({
         label: 'Refresh catalog',
         hint: 'Authentik sync',
         shortcut: 'r',
         onRun: () => void loadPortal(true)
-      },
-      {
-        label: density === 'compact' ? 'Switch to Grid view' : 'Switch to Table view',
-        shortcut: 'v',
-        onRun: () => toggleDensity()
-      },
-      {
-        label: 'Appearance & themes',
-        shortcut: 'g t',
-        onRun: () => void goto('/appearance')
-      }
-    ];
+      });
+    }
+
+    if (session.canViewAccess) {
+      actions.push({
+        label: 'Access & permissions',
+        shortcut: 'g x',
+        onRun: () => void goto('/access')
+      });
+    }
 
     if (settings?.widgets.keto.enabled && settings.widgets.keto.publicUrl) {
       const ketoUrl = settings.widgets.keto.publicUrl;
@@ -237,9 +242,11 @@
 
   const statusLeft = $derived.by<StatusLineSegment[]>(() => {
     const segs: StatusLineSegment[] = [
-      { text: '1:portal', active: currentPath === '/', href: '/' },
-      { text: '2:appearance', active: currentPath === '/appearance', href: '/appearance' }
+      { text: '1:portal', active: currentPath === '/', href: '/' }
     ];
+    if (session.canViewAccess) {
+      segs.push({ text: '2:access', active: currentPath === '/access', href: '/access' });
+    }
     if (settings?.widgets.keto.enabled) {
       segs.push({ text: '3:keto', href: settings.widgets.keto.publicUrl || undefined });
     }
@@ -269,49 +276,15 @@
   appId="autoland"
   appName={settings?.portal.title || 'autoland'}
   appSub={settings?.portal.subtitle || 'portal'}
-  {apps}
+  showRail={false}
   {navGroups}
   {commandGroups}
   principal={session.shellPrincipal}
-  settingsHref="/appearance"
+  accessHref={session.canViewAccess ? '/access' : undefined}
+  onSignOut={() => void session.logout()}
   {statusLeft}
   {statusRight}
 >
-  {#snippet sidebarFooter()}
-    {#if session.user}
-      <div class="user-box">
-        <UserRow
-          name={session.name}
-          email={session.user.email ?? undefined}
-          onclick={() => void goto('/appearance')}
-        />
-        <div class="user-meta">
-          {#if session.isAdmin}
-            <Status tone="info" quiet>Admin</Status>
-          {/if}
-          {#if session.user.method !== 'dev'}
-            <Button size="sm" variant="ghost" onclick={() => void session.logout()}>Sign out</Button>
-          {/if}
-        </div>
-      </div>
-    {/if}
-  {/snippet}
-
   {@render children()}
 </KronosShell>
 {/if}
-
-<style>
-  .user-box {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .user-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 10px;
-  }
-</style>

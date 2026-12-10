@@ -12,7 +12,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Path, Query};
 use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::routing::get;
 use axum::{Json, Router as AxumRouter};
 use futures::StreamExt as _;
@@ -32,9 +32,11 @@ struct UsersQuery {
 }
 
 /// The production stack: Kronos middleware + auth + Autoland routes.
-fn build_app(state: AppState) -> Router {
+async fn build_app(state: AppState) -> Router {
+    state.rbac.ensure_defaults().await.unwrap();
     let cfg = state.config.get();
     let auth = kronos_auth::Auth::builder(cfg.auth.clone(), &cfg.server)
+        .permission_resolver(std::sync::Arc::new(state.rbac.clone()))
         .build()
         .unwrap();
     kronos_http::Server::new(cfg.server.clone()).app(auth.install(autoland_server::router(state)))
@@ -44,6 +46,7 @@ fn dev_config() -> Config {
     let mut cfg = Config::default();
     cfg.auth.dev.enabled = true;
     cfg.auth.dev.username = "alex".to_string();
+    cfg.auth.dev.groups = vec!["grp-autoland-access".to_string()];
     cfg.health.enabled = false;
     cfg
 }
@@ -178,7 +181,7 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
 
     let state = AppState::for_tests(cfg).unwrap();
     state.health.probe_once(&state.config).await;
-    let app = build_app(state.clone());
+    let app = build_app(state.clone()).await;
 
     // Requests from outside the trusted proxy range are rejected (fail closed).
     let mut untrusted = send_trusted_req("/api/v1/portal", "alice", "admins");
@@ -191,7 +194,11 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     // Bob (regular user) gets only `public-app` & `pub-bm`, NOT `admin-app`
     let bob_portal = app
         .clone()
-        .oneshot(send_trusted_req("/api/v1/portal", "bob", "users"))
+        .oneshot(send_trusted_req(
+            "/api/v1/portal",
+            "bob",
+            "users|grp-autoland-access",
+        ))
         .await
         .unwrap();
     assert_eq!(bob_portal.status(), StatusCode::OK);
@@ -214,7 +221,11 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     // Bob CANNOT read admin-app status
     let bob_status = app
         .clone()
-        .oneshot(send_trusted_req("/api/v1/status", "bob", "users"))
+        .oneshot(send_trusted_req(
+            "/api/v1/status",
+            "bob",
+            "users|grp-autoland-access",
+        ))
         .await
         .unwrap();
     let status_json: Value = serde_json::from_slice(
@@ -229,14 +240,22 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     // Bob CANNOT fetch admin-app icon (404), but CAN fetch public.svg with SVG sandbox CSP
     let bob_admin_icon = app
         .clone()
-        .oneshot(send_trusted_req("/api/v1/icons/admin-app", "bob", "users"))
+        .oneshot(send_trusted_req(
+            "/api/v1/icons/admin-app",
+            "bob",
+            "users|grp-autoland-access",
+        ))
         .await
         .unwrap();
     assert_eq!(bob_admin_icon.status(), StatusCode::NOT_FOUND);
 
     let bob_pub_icon = app
         .clone()
-        .oneshot(send_trusted_req("/api/v1/icons/public-app", "bob", "users"))
+        .oneshot(send_trusted_req(
+            "/api/v1/icons/public-app",
+            "bob",
+            "users|grp-autoland-access",
+        ))
         .await
         .unwrap();
     assert_eq!(bob_pub_icon.status(), StatusCode::OK);
@@ -272,7 +291,11 @@ async fn per_user_isolation_across_portal_status_icons_and_sse() {
     // Bob SSE stream snapshot must NOT contain `admin-app` and disables proxy buffering
     let sse_resp = app
         .clone()
-        .oneshot(send_trusted_req("/api/v1/status/events", "bob", "users"))
+        .oneshot(send_trusted_req(
+            "/api/v1/status/events",
+            "bob",
+            "users|grp-autoland-access",
+        ))
         .await
         .unwrap();
     assert_eq!(sse_resp.status(), StatusCode::OK);
@@ -348,7 +371,7 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
     };
 
     let state = AppState::for_tests(cfg.clone()).unwrap();
-    let app = build_app(state);
+    let app = build_app(state).await;
 
     let resp = app
         .oneshot(
@@ -372,7 +395,7 @@ async fn keto_widget_bridges_trusted_proxy_and_degrades_gracefully_when_offline(
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
 
     let state_offline = AppState::for_tests(cfg).unwrap();
-    let app_offline = build_app(state_offline);
+    let app_offline = build_app(state_offline).await;
     let resp_off = app_offline
         .oneshot(
             Request::builder()
@@ -406,7 +429,7 @@ async fn rate_limits_forced_portal_refresh_and_exposes_metrics() {
     }];
 
     let state = AppState::for_tests(cfg).unwrap();
-    let app = build_app(state);
+    let app = build_app(state).await;
 
     for _ in 0..2 {
         let r = app
@@ -451,7 +474,7 @@ async fn settings_hide_admin_url_from_non_admins() {
 
     cfg.auth.dev.groups = vec!["users".to_string()];
     let body = json_body(
-        build_app(AppState::for_tests(cfg.clone()).unwrap()),
+        build_app(AppState::for_tests(cfg.clone()).unwrap()).await,
         "/api/v1/settings",
     )
     .await;
@@ -459,7 +482,7 @@ async fn settings_hide_admin_url_from_non_admins() {
 
     cfg.auth.dev.groups = vec!["admins".to_string()];
     let body = json_body(
-        build_app(AppState::for_tests(cfg).unwrap()),
+        build_app(AppState::for_tests(cfg).unwrap()).await,
         "/api/v1/settings",
     )
     .await;
@@ -467,6 +490,114 @@ async fn settings_hide_admin_url_from_non_admins() {
         body["portal"]["authentikAdminUrl"],
         json!("https://auth.example.com/if/admin/")
     );
+}
+
+#[tokio::test]
+async fn rbac_enforces_apps_permissions_and_auto_discovers_groups() {
+    let mock_ak = AxumRouter::new()
+        .route(
+            "/api/v3/core/users/",
+            get(|| async { Json(json!({ "results": [{ "pk": 9, "username": "eve" }] })) }),
+        )
+        .route(
+            "/api/v3/core/applications/",
+            get(|| async {
+                Json(json!({ "pagination": { "current": 1, "next": 0 }, "results": [] }))
+            }),
+        );
+    let ak_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ak_addr = ak_listener.local_addr().unwrap();
+    let ak_task = tokio::spawn(async move {
+        let _ = axum::serve(ak_listener, mock_ak).await;
+    });
+
+    let mut cfg = Config::default();
+    cfg.auth.forward_auth.enabled = true;
+    cfg.auth.forward_auth.trusted_proxies = vec!["10.42.0.0/16".parse().unwrap()];
+    cfg.authentik.internal_url = format!("http://{ak_addr}");
+    cfg.authentik.api_token = Some("ro-token".to_string());
+    cfg.health.enabled = false;
+
+    let app = build_app(AppState::for_tests(cfg).unwrap()).await;
+
+    // 1. Unmapped Authentik group matching `grp-autoland-*` gets 403 and auto-discovers
+    let denied = app
+        .clone()
+        .oneshot(send_trusted_req(
+            "/api/v1/portal",
+            "eve",
+            "grp-autoland-guests",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+
+    let list_groups = app
+        .clone()
+        .oneshot(send_trusted_req(
+            "/api/v1/rbac/groups",
+            "admin",
+            "grp-autoland-admin",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(list_groups.status(), StatusCode::OK);
+    let groups_json: Value = serde_json::from_slice(
+        &axum::body::to_bytes(list_groups.into_body(), 16384)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        groups_json["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["name"] == "grp-autoland-guests"
+                && g["permissions"].as_array().unwrap().is_empty())
+    );
+
+    // 2. Grant only `apps.read` to `grp-autoland-guests`
+    let mut put_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/rbac/groups/grp-autoland-guests")
+        .header("content-type", "application/json")
+        .header("X-authentik-username", "admin")
+        .header("X-authentik-uid", "admin")
+        .header("X-authentik-groups", "grp-autoland-admin")
+        .body(Body::from(
+            json!({ "description": "Read-only guests", "permissions": ["apps.read"] }).to_string(),
+        ))
+        .unwrap();
+    put_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([10, 42, 0, 10], 5555))));
+    let put_resp = app.clone().oneshot(put_req).await.unwrap();
+    assert_eq!(put_resp.status(), StatusCode::OK);
+
+    // 3. Read works, refresh remains 403
+    let allowed = app
+        .clone()
+        .oneshot(send_trusted_req(
+            "/api/v1/portal",
+            "eve",
+            "grp-autoland-guests",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), StatusCode::OK);
+
+    let refresh_denied = app
+        .oneshot(send_trusted_req(
+            "/api/v1/portal?refresh=true",
+            "eve",
+            "grp-autoland-guests",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(refresh_denied.status(), StatusCode::FORBIDDEN);
+
+    ak_task.abort();
 }
 
 async fn json_body(app: Router, uri: &str) -> Value {

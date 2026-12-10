@@ -148,6 +148,24 @@
         "title": "Autoland"
       }
     },
+    "rbac": {
+      "$ref": "#/$defs/RbacConfig",
+      "default": {
+        "admin_groups": [
+          "grp-autoland-admin"
+        ],
+        "default_access_group": "grp-autoland-access",
+        "default_admin_group": "grp-autoland-admin",
+        "group_prefix": "grp-autoland-"
+      }
+    },
+    "rbac_store_path": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "server": {
       "$ref": "#/$defs/ServerConfig",
       "default": {
@@ -1156,6 +1174,38 @@
         "title": {
           "type": "string",
           "default": "Autoland"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RbacConfig": {
+      "description": "Configuration for group naming conventions and bootstrap/builtin groups.",
+      "type": "object",
+      "properties": {
+        "admin_groups": {
+          "description": "Authentik group names treated as full-permission bootstrap administrators.",
+          "type": "array",
+          "default": [
+            "grp-app-admin"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "default_access_group": {
+          "description": "Built-in standard user group seeded at startup (e.g. `grp-halcyon-access`).",
+          "type": "string",
+          "default": "grp-app-access"
+        },
+        "default_admin_group": {
+          "description": "Built-in administrator group seeded at startup (e.g. `grp-halcyon-admin`).",
+          "type": "string",
+          "default": "grp-app-admin"
+        },
+        "group_prefix": {
+          "description": "Prefix used to auto-discover Authentik groups belonging to this service (e.g. `grp-halcyon-`).",
+          "type": "string",
+          "default": "grp-app-"
         }
       },
       "additionalProperties": false

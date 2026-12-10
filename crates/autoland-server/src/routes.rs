@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use autoland_authentik::{
     AuthentikError, MergedCatalog, PortalApp, PortalGroup, merge_portal_catalog,
 };
-use autoland_core::{ClockFormat, DensityMode, KetoWidgetMode};
+use autoland_core::{ClockFormat, DensityMode, KetoWidgetMode, PERM_APPS_READ, PERM_APPS_REFRESH};
 use autoland_health::{ProbeTarget, TargetHealth};
 use axum::Extension;
 use axum::extract::State;
@@ -138,6 +138,10 @@ pub async fn get_portal(
     token: AccessToken,
     Query(query): Query<PortalQuery>,
 ) -> ApiResult<Json<PortalResponse>> {
+    principal.require_permission(PERM_APPS_READ)?;
+    if query.refresh {
+        principal.require_permission(PERM_APPS_REFRESH)?;
+    }
     let cfg = state.config.get();
     if query.refresh
         && let Err(retry_after) = state.rate_limiter.check_and_record(
@@ -175,6 +179,7 @@ pub async fn get_icon(
     Path(slug): Path<String>,
     Query(query): Query<IconQuery>,
 ) -> ApiResult<Response> {
+    principal.require_permission(PERM_APPS_READ)?;
     let cfg = state.config.get();
     if let Err(retry_after) = state.rate_limiter.check_and_record(
         &format!("icon:{}", principal.subject),
@@ -222,6 +227,7 @@ pub async fn get_status(
     principal: Principal,
     token: AccessToken,
 ) -> ApiResult<Json<BTreeMap<String, TargetHealth>>> {
+    principal.require_permission(PERM_APPS_READ)?;
     let cfg = state.config.get();
     if !cfg.health.enabled {
         return Ok(Json(BTreeMap::new()));
@@ -260,6 +266,7 @@ pub async fn sse_status_events(
     principal: Principal,
     token: AccessToken,
 ) -> ApiResult<Response> {
+    principal.require_permission(PERM_APPS_READ)?;
     {
         let mut count = state
             .sse_per_user
@@ -326,10 +333,11 @@ pub async fn sse_status_events(
 pub async fn get_keto_widget(
     State(state): State<AppState>,
     principal: Principal,
-) -> Json<KetoWidgetResponse> {
+) -> ApiResult<Json<KetoWidgetResponse>> {
+    principal.require_permission(PERM_APPS_READ)?;
     let cfg = state.config.get();
     let resp = state.keto.fetch_widget(&principal, &cfg).await;
-    Json(resp)
+    Ok(Json(resp))
 }
 
 async fn resolve_user_catalog(
