@@ -32,13 +32,15 @@ pub struct AuthentikApplication {
     #[serde(default)]
     pub launch_url: Option<String>,
     #[serde(default)]
-    pub open_in_new_tab: bool,
+    pub open_in_new_tab: Option<bool>,
     #[serde(default)]
     pub meta_icon: Option<String>,
     #[serde(default)]
     pub meta_description: String,
     #[serde(default)]
     pub meta_publisher: String,
+    #[serde(skip)]
+    pub has_user_placeholder: bool,
 }
 
 /// Minimal user representation from `/api/v3/core/users/`.
@@ -88,6 +90,8 @@ pub struct PortalApp {
     pub probe_url: Option<String>,
     #[serde(skip)]
     pub probe_expected_status: Option<Vec<u16>>,
+    #[serde(skip)]
+    pub has_user_placeholder: bool,
 }
 
 /// Group metadata used by the frontend to order and decorate sections.

@@ -12,7 +12,7 @@ use autoland_health::{ProbeTarget, TargetHealth};
 use axum::Extension;
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
-use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
@@ -24,6 +24,7 @@ use metrics::{counter, gauge};
 use serde::{Deserialize, Serialize};
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 use crate::keto::KetoWidgetResponse;
 use crate::state::AppState;
@@ -36,6 +37,7 @@ type AccessToken = Option<Extension<OidcAccessToken>>;
 fn authentik_error(err: AuthentikError) -> ApiError {
     match err {
         AuthentikError::MissingCredentials(msg) => ApiError::unauthorized(msg),
+        AuthentikError::Forbidden(msg) => ApiError::forbidden(msg),
         AuthentikError::Icon { status, message } => ApiError::new(
             StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
             "icon_error",
@@ -181,14 +183,6 @@ pub async fn get_icon(
 ) -> ApiResult<Response> {
     principal.require_permission(PERM_APPS_READ)?;
     let cfg = state.config.get();
-    if let Err(retry_after) = state.rate_limiter.check_and_record(
-        &format!("icon:{}", principal.subject),
-        cfg.limits.icons_per_min,
-    ) {
-        counter!("autoland_rate_limit_rejections_total", "endpoint" => "icons").increment(1);
-        return Err(ApiError::too_many_requests(retry_after));
-    }
-
     let merged = resolve_user_catalog(&state, &principal, token, false).await?;
     let Some(raw_icon) = merged.icon_sources.get(&slug) else {
         return Err(ApiError::not_found(format!(
@@ -197,11 +191,22 @@ pub async fn get_icon(
     };
 
     let theme = query.theme.as_deref().unwrap_or("dark");
-    let asset = state
-        .icon_proxy
-        .fetch_icon(raw_icon, theme, &cfg)
-        .await
-        .map_err(authentik_error)?;
+    let asset = if let Some(cached) = state.icon_proxy.get_cached(raw_icon, theme, &cfg) {
+        cached
+    } else {
+        if let Err(retry_after) = state.rate_limiter.check_and_record(
+            &format!("icon:{}", principal.subject),
+            cfg.limits.icons_per_min,
+        ) {
+            counter!("autoland_rate_limit_rejections_total", "endpoint" => "icons").increment(1);
+            return Err(ApiError::too_many_requests(retry_after));
+        }
+        state
+            .icon_proxy
+            .fetch_icon(raw_icon, theme, &cfg)
+            .await
+            .map_err(authentik_error)?
+    };
 
     let mut resp = (StatusCode::OK, asset.bytes).into_response();
     let headers = resp.headers_mut();
@@ -238,6 +243,7 @@ pub async fn get_status(
 }
 
 const MAX_SSE_PER_USER: usize = 5;
+const MAX_SSE_TOTAL: usize = 500;
 
 struct SseClientGuard {
     uid: String,
@@ -247,15 +253,15 @@ struct SseClientGuard {
 
 impl Drop for SseClientGuard {
     fn drop(&mut self) {
-        if let Some(mut count) = self.per_user.get_mut(&self.uid) {
+        self.per_user.remove_if_mut(&self.uid, |_, count| {
             if *count <= 1 {
-                drop(count);
-                self.per_user.remove(&self.uid);
+                true
             } else {
                 *count -= 1;
+                false
             }
-        }
-        let active = self.total.fetch_sub(1, Ordering::Relaxed).saturating_sub(1);
+        });
+        let active = self.total.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
         gauge!("autoland_sse_active_clients").set(active as f64);
     }
 }
@@ -267,18 +273,34 @@ pub async fn sse_status_events(
     token: AccessToken,
 ) -> ApiResult<Response> {
     principal.require_permission(PERM_APPS_READ)?;
+    if !state.config.get().health.enabled {
+        return Err(
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "health_disabled")
+                .detail("health probing is disabled"),
+        );
+    }
+
+    let Ok(prev_total) = state
+        .sse_total
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+            (cur < MAX_SSE_TOTAL).then_some(cur + 1)
+        })
+    else {
+        return Err(ApiError::too_many_requests(5));
+    };
+
     {
         let mut count = state
             .sse_per_user
             .entry(principal.subject.clone())
             .or_insert(0);
         if *count >= MAX_SSE_PER_USER {
+            state.sse_total.fetch_sub(1, Ordering::AcqRel);
             return Err(ApiError::too_many_requests(5));
         }
         *count += 1;
     }
-    let active = state.sse_total.fetch_add(1, Ordering::Relaxed) + 1;
-    gauge!("autoland_sse_active_clients").set(active as f64);
+    gauge!("autoland_sse_active_clients").set((prev_total + 1) as f64);
     let guard = Arc::new(SseClientGuard {
         uid: principal.subject.clone(),
         per_user: state.sse_per_user.clone(),
@@ -287,12 +309,10 @@ pub async fn sse_status_events(
 
     let merged = resolve_user_catalog(&state, &principal, token, false).await?;
     let allowed_ids: HashSet<String> = merged.apps.iter().map(|a| a.id.clone()).collect();
-    let cfg = state.config.get();
-    let initial_snapshot = if cfg.health.enabled {
-        state.health.snapshot_for_ids(&allowed_ids)
-    } else {
-        BTreeMap::new()
-    };
+
+    // Subscribe BEFORE snapshotting so updates emitted during snapshot construction are not missed.
+    let rx = state.health.subscribe();
+    let initial_snapshot = state.health.snapshot_for_ids(&allowed_ids);
 
     let initial_event = match Event::default()
         .event("snapshot")
@@ -302,7 +322,7 @@ pub async fn sse_status_events(
         Err(_) => Event::default().event("snapshot").data("{}"),
     };
 
-    let rx = state.health.subscribe();
+    let health_for_stream = state.health.clone();
     let updates = BroadcastStream::new(rx).filter_map(move |item| {
         let _keep = &guard;
         match item {
@@ -311,11 +331,27 @@ pub async fn sse_status_events(
                 .json_data(&update)
                 .ok()
                 .map(Ok),
+            Err(BroadcastStreamRecvError::Lagged(skipped)) => {
+                tracing::debug!(
+                    skipped,
+                    "SSE client lagged; re-emitting full health snapshot"
+                );
+                let snap = health_for_stream.snapshot_for_ids(&allowed_ids);
+                Some(Ok(Event::default()
+                    .event("snapshot")
+                    .json_data(&snap)
+                    .unwrap_or_else(|_| {
+                        Event::default().event("snapshot").data("{}")
+                    })))
+            }
             _ => None,
         }
     });
 
-    let stream = stream::once(async move { Ok::<Event, Infallible>(initial_event) }).chain(updates);
+    let stream = futures::StreamExt::take_until(
+        stream::once(async move { Ok::<Event, Infallible>(initial_event) }).chain(updates),
+        state.shutdown.clone().cancelled_owned(),
+    );
 
     let mut resp = Sse::new(stream)
         .keep_alive(
@@ -333,10 +369,12 @@ pub async fn sse_status_events(
 pub async fn get_keto_widget(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
 ) -> ApiResult<Json<KetoWidgetResponse>> {
     principal.require_permission(PERM_APPS_READ)?;
     let cfg = state.config.get();
-    let resp = state.keto.fetch_widget(&principal, &cfg).await;
+    let request_id = headers.get("x-request-id").and_then(|v| v.to_str().ok());
+    let resp = state.keto.fetch_widget(&principal, &cfg, request_id).await;
     Ok(Json(resp))
 }
 

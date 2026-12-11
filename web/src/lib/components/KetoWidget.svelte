@@ -83,10 +83,14 @@
 
 {#if meta.enabled && widget?.available}
   <section class="e-keto-strip">
-    <div style="display: flex; align-items: center; gap: 10px">
-      <Icon name="terminal" />
+    <div style="display: flex; align-items: center; gap: 8px">
+      <span class="e-keto-ico" aria-hidden="true">
+        <Icon name="terminal" size={16} />
+      </span>
       <span style="font-weight: 500">Keto workspaces</span>
-      {#if activeWorkspaces.length === 0}
+      {#if activeWorkspaces.length > 0}
+        <span class="u-muted u-num" style="font-size: 12px">{activeWorkspaces.length} live</span>
+      {:else}
         <span class="u-muted" style="font-size: 13px">No active sessions</span>
       {/if}
     </div>

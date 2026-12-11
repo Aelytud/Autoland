@@ -373,6 +373,15 @@ impl kronos_config::AppConfig for Config {
                     "oidc.keep_tokens",
                     "must be true: Autoland lists applications with the user's Authentik token",
                 );
+                v.check(
+                    self.auth
+                        .oidc
+                        .scopes
+                        .iter()
+                        .any(|s| s.trim() == "goauthentik.io/api"),
+                    "oidc.scopes",
+                    "must include 'goauthentik.io/api' so Autoland can list Authentik applications",
+                );
             }
         });
 
@@ -415,6 +424,13 @@ impl kronos_config::AppConfig for Config {
                 "icon_proxy.max_size_bytes",
                 "must be > 0",
             );
+            for (i, host) in a.icon_proxy.allowed_hosts.iter().enumerate() {
+                v.check(
+                    is_bare_hostname(host),
+                    &format!("icon_proxy.allowed_hosts[{i}]"),
+                    format!("must be a bare hostname without scheme, port, or path (got '{host}')"),
+                );
+            }
             for (i, app) in a.dev_apps.iter().enumerate() {
                 v.check(
                     !app.slug.trim().is_empty(),
@@ -457,8 +473,15 @@ impl kronos_config::AppConfig for Config {
             for (i, bm) in self.bookmarks.iter().enumerate() {
                 if bm.id.trim().is_empty() {
                     v.error(&format!("[{i}].id"), "must not be empty");
-                } else if !seen.insert(bm.id.as_str()) {
-                    v.error(&format!("[{i}].id"), format!("duplicate id '{}'", bm.id));
+                } else {
+                    v.check(
+                        is_url_safe_id(&bm.id),
+                        &format!("[{i}].id"),
+                        "must be URL-safe (1-128 ASCII alphanumeric, '-', '_', or '.' characters, without '..')",
+                    );
+                    if !seen.insert(bm.id.as_str()) {
+                        v.error(&format!("[{i}].id"), format!("duplicate id '{}'", bm.id));
+                    }
                 }
                 v.check(
                     !bm.name.trim().is_empty(),
@@ -478,6 +501,18 @@ impl kronos_config::AppConfig for Config {
                 v.check(h.interval_secs > 0, "interval_secs", "must be > 0");
                 v.check(h.timeout_ms > 0, "timeout_ms", "must be > 0");
                 v.check(h.concurrency > 0, "concurrency", "must be > 0");
+                v.check(
+                    !h.expected_statuses.is_empty(),
+                    "expected_statuses",
+                    "must not be empty",
+                );
+            }
+            for (i, &code) in h.expected_statuses.iter().enumerate() {
+                v.check(
+                    (100..=599).contains(&code),
+                    &format!("expected_statuses[{i}]"),
+                    format!("must be a valid HTTP status code (100..=599), got {code}"),
+                );
             }
             for cidr in &h.ssrf.blocked_cidrs {
                 v.check(
@@ -505,6 +540,30 @@ impl kronos_config::AppConfig for Config {
             }
         });
     }
+}
+
+fn is_bare_hostname(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.is_empty()
+        && !trimmed.contains("://")
+        && !trimmed.contains('/')
+        && !trimmed.contains(':')
+        && !trimmed.starts_with('.')
+        && !trimmed.ends_with('.')
+        && !trimmed.starts_with('-')
+        && !trimmed.ends_with('-')
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+}
+
+fn is_url_safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !id.contains("..")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 fn check_url(v: &mut Validator, field: &str, raw: &str) {

@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use autoland_core::Config;
@@ -16,11 +18,17 @@ use crate::types::{AuthentikApplication, AuthentikUser, CheckAccessResponse, Pag
 
 const MAX_PAGES: u64 = 25;
 const USER_PK_CACHE_TTL_SECS: u64 = 300;
+const MAX_USER_PK_CACHE_ENTRIES: usize = 1024;
+const MAX_CATALOG_CACHE_ENTRIES: usize = 64;
+const MAX_USER_ACCESS_CACHE_ENTRIES: usize = 1024;
+const MAX_ERROR_BODY_CHARS: usize = 200;
 
 #[derive(Debug, Error)]
 pub enum AuthentikError {
     #[error("missing or expired Authentik credentials: {0}")]
     MissingCredentials(String),
+    #[error("Authentik denied access: {0}")]
+    Forbidden(String),
     #[error("invalid Authentik configuration: {0}")]
     Configuration(String),
     #[error("Authentik HTTP request failed: {0}")]
@@ -62,6 +70,13 @@ impl AuthentikClient {
         })
     }
 
+    /// Clears all cached user PKs, catalogs, and per-user application lists.
+    pub fn clear_caches(&self) {
+        self.user_pk_cache.clear();
+        self.catalog_cache.clear();
+        self.user_access_cache.clear();
+    }
+
     /// Fetches all applications visible to `user` according to the active [`AuthMode`].
     pub async fn fetch_user_applications(
         &self,
@@ -73,7 +88,11 @@ impl AuthentikClient {
         match (principal.method, access_token) {
             // Development: fixture applications, no Authentik required.
             (AuthMethod::Dev, _) => Ok(build_dev_applications(cfg, principal)),
-            // OIDC login: list the applications with the user's own Authentik token.
+            // OIDC users must authenticate with their own Authentik access token.
+            (AuthMethod::Oidc, None) => Err(AuthentikError::MissingCredentials(
+                "OIDC access token is missing or expired; sign in again".to_string(),
+            )),
+            // OIDC login (or token-backed request): list the applications with the user's own Authentik token.
             (_, Some(token)) => {
                 self.fetch_oidc_applications(principal, token, cfg, force_refresh)
                     .await
@@ -93,7 +112,8 @@ impl AuthentikClient {
         cfg: &Config,
         force_refresh: bool,
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
-        let cache_key = format!("oidc:{}", principal.subject);
+        let base = resolve_api_base(cfg)?;
+        let cache_key = format!("oidc:{base}::{}", principal.subject);
         let ttl = cfg.authentik.user_access_cache_ttl_secs;
         if !force_refresh
             && ttl > 0
@@ -103,7 +123,6 @@ impl AuthentikClient {
             return Ok(entry.value.clone());
         }
 
-        let base = resolve_api_base(cfg)?;
         let apps = self
             .fetch_paginated_apps(&base, access_token, false)
             .await?;
@@ -113,12 +132,12 @@ impl AuthentikClient {
             .collect();
 
         if ttl > 0 {
-            self.user_access_cache.insert(
+            insert_bounded(
+                &self.user_access_cache,
                 cache_key,
-                CachedEntry {
-                    value: filtered.clone(),
-                    expires_at: Instant::now() + Duration::from_secs(ttl),
-                },
+                filtered.clone(),
+                Duration::from_secs(ttl),
+                MAX_USER_ACCESS_CACHE_ENTRIES,
             );
         }
 
@@ -131,16 +150,6 @@ impl AuthentikClient {
         cfg: &Config,
         force_refresh: bool,
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
-        let access_key = format!("tp:{}", principal.username);
-        let user_ttl = cfg.authentik.user_access_cache_ttl_secs;
-        if !force_refresh
-            && user_ttl > 0
-            && let Some(entry) = self.user_access_cache.get(&access_key)
-            && entry.expires_at > Instant::now()
-        {
-            return Ok(entry.value.clone());
-        }
-
         let token = cfg
             .authentik
             .api_token
@@ -153,6 +162,15 @@ impl AuthentikClient {
                 )
             })?;
         let base = resolve_api_base(cfg)?;
+        let access_key = format!("tp:{base}::{}", principal.username);
+        let user_ttl = cfg.authentik.user_access_cache_ttl_secs;
+        if !force_refresh
+            && user_ttl > 0
+            && let Some(entry) = self.user_access_cache.get(&access_key)
+            && entry.expires_at > Instant::now()
+        {
+            return Ok(entry.value.clone());
+        }
 
         let user_pk = self
             .resolve_user_pk(&base, token, &principal.username)
@@ -173,24 +191,26 @@ impl AuthentikClient {
                 .filter(|app| has_valid_launch_url(app.launch_url.as_deref()))
                 .collect();
             if catalog_ttl > 0 {
-                self.catalog_cache.insert(
+                insert_bounded(
+                    &self.catalog_cache,
                     catalog_key,
-                    CachedEntry {
-                        value: valid.clone(),
-                        expires_at: Instant::now() + Duration::from_secs(catalog_ttl),
-                    },
+                    valid.clone(),
+                    Duration::from_secs(catalog_ttl),
+                    MAX_CATALOG_CACHE_ENTRIES,
                 );
             }
             valid
         };
 
         let concurrency = cfg.authentik.check_access_concurrency.max(1);
+        let had_error = std::sync::Arc::new(AtomicBool::new(false));
         let results: Vec<Option<AuthentikApplication>> = stream::iter(all_apps)
             .map(|mut app| {
                 let base_url = base.clone();
                 let auth_token = token.to_string();
                 let client = self.http.clone();
                 let principal_clone = principal.clone();
+                let had_error_flag = std::sync::Arc::clone(&had_error);
                 async move {
                     match check_app_access(&client, &base_url, &auth_token, &app.slug, user_pk)
                         .await
@@ -201,6 +221,7 @@ impl AuthentikClient {
                         }
                         Ok(false) => None,
                         Err(err) => {
+                            had_error_flag.store(true, Ordering::Relaxed);
                             warn!(slug = %app.slug, error = %err, "check_access failed; hiding application fail-closed");
                             None
                         }
@@ -213,13 +234,13 @@ impl AuthentikClient {
 
         let allowed: Vec<AuthentikApplication> = results.into_iter().flatten().collect();
 
-        if user_ttl > 0 {
-            self.user_access_cache.insert(
+        if user_ttl > 0 && !had_error.load(Ordering::Relaxed) {
+            insert_bounded(
+                &self.user_access_cache,
                 access_key,
-                CachedEntry {
-                    value: allowed.clone(),
-                    expires_at: Instant::now() + Duration::from_secs(user_ttl),
-                },
+                allowed.clone(),
+                Duration::from_secs(user_ttl),
+                MAX_USER_ACCESS_CACHE_ENTRIES,
             );
         }
 
@@ -251,10 +272,11 @@ impl AuthentikClient {
         histogram!("autoland_authentik_request_duration_seconds", "endpoint" => "users")
             .record(started.elapsed().as_secs_f64());
         if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
+            let raw_body = resp.text().await.unwrap_or_default();
+            warn!(status = status.as_u16(), body = %raw_body, "Authentik users lookup failed");
             return Err(AuthentikError::ApiStatus {
                 status: status.as_u16(),
-                body,
+                body: truncate_error_body(&raw_body),
             });
         }
 
@@ -267,12 +289,12 @@ impl AuthentikClient {
                 AuthentikError::MissingCredentials(format!("Authentik user '{username}' not found"))
             })?;
 
-        self.user_pk_cache.insert(
+        insert_bounded(
+            &self.user_pk_cache,
             cache_key,
-            CachedEntry {
-                value: user.pk,
-                expires_at: Instant::now() + Duration::from_secs(USER_PK_CACHE_TTL_SECS),
-            },
+            user.pk,
+            Duration::from_secs(USER_PK_CACHE_TTL_SECS),
+            MAX_USER_PK_CACHE_ENTRIES,
         );
         Ok(user.pk)
     }
@@ -285,8 +307,9 @@ impl AuthentikClient {
     ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
         let mut all = Vec::new();
         let mut page = 1_u64;
+        let mut truncated_at_page = None;
 
-        for _ in 0..MAX_PAGES {
+        for step in 0..MAX_PAGES {
             let mut url = base
                 .join("api/v3/core/applications/")
                 .map_err(|e| AuthentikError::Configuration(e.to_string()))?;
@@ -306,17 +329,26 @@ impl AuthentikClient {
             counter!("autoland_authentik_requests_total", "endpoint" => "applications", "status" => status.as_u16().to_string()).increment(1);
             histogram!("autoland_authentik_request_duration_seconds", "endpoint" => "applications")
                 .record(started.elapsed().as_secs_f64());
-            if status.as_u16() == 401 || status.as_u16() == 403 {
-                let body = resp.text().await.unwrap_or_default();
-                return Err(AuthentikError::MissingCredentials(format!(
-                    "Authentik rejected credentials ({status}): {body}"
-                )));
+            if status.as_u16() == 401 {
+                let raw_body = resp.text().await.unwrap_or_default();
+                warn!(status = 401, body = %raw_body, "Authentik rejected credentials");
+                return Err(AuthentikError::MissingCredentials(
+                    "Authentik credentials expired or invalid".to_string(),
+                ));
+            }
+            if status.as_u16() == 403 {
+                let raw_body = resp.text().await.unwrap_or_default();
+                warn!(status = 403, body = %raw_body, "Authentik denied catalog access");
+                return Err(AuthentikError::Forbidden(
+                    "Authentik denied access to the application catalog".to_string(),
+                ));
             }
             if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
+                let raw_body = resp.text().await.unwrap_or_default();
+                warn!(status = status.as_u16(), body = %raw_body, "Authentik applications request failed");
                 return Err(AuthentikError::ApiStatus {
                     status: status.as_u16(),
-                    body,
+                    body: truncate_error_body(&raw_body),
                 });
             }
 
@@ -325,10 +357,21 @@ impl AuthentikClient {
 
             match parsed.pagination.and_then(|p| p.next) {
                 Some(next_page) if next_page > page => {
+                    if step + 1 == MAX_PAGES {
+                        truncated_at_page = Some(next_page);
+                        break;
+                    }
                     page = next_page;
                 }
                 _ => break,
             }
+        }
+
+        if let Some(next_page) = truncated_at_page {
+            warn!(
+                max_pages = MAX_PAGES,
+                next_page, "Authentik application catalog exceeded MAX_PAGES; results truncated"
+            );
         }
 
         Ok(all)
@@ -342,7 +385,7 @@ async fn check_app_access(
     slug: &str,
     user_pk: u64,
 ) -> Result<bool, AuthentikError> {
-    let encoded_slug: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
+    let encoded_slug = percent_encode_path_segment(slug);
     let mut url = base
         .join(&format!(
             "api/v3/core/applications/{encoded_slug}/check_access/"
@@ -361,15 +404,69 @@ async fn check_app_access(
         return Ok(false);
     }
     if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
+        let raw_body = resp.text().await.unwrap_or_default();
+        warn!(status = status.as_u16(), slug = %slug, body = %raw_body, "Authentik check_access request failed");
         return Err(AuthentikError::ApiStatus {
             status: status.as_u16(),
-            body,
+            body: truncate_error_body(&raw_body),
         });
     }
 
     let check: CheckAccessResponse = resp.json().await?;
     Ok(check.passing)
+}
+
+pub(crate) fn percent_encode_path_segment(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(*byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn truncate_error_body(raw: &str) -> String {
+    let mut chars = raw.chars();
+    let truncated: String = chars.by_ref().take(MAX_ERROR_BODY_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{truncated}...")
+    } else {
+        truncated
+    }
+}
+
+fn insert_bounded<T: Clone>(
+    cache: &DashMap<String, CachedEntry<T>>,
+    key: String,
+    value: T,
+    ttl: Duration,
+    max_entries: usize,
+) {
+    let now = Instant::now();
+    if !cache.contains_key(&key) && cache.len() >= max_entries {
+        cache.retain(|_, v| v.expires_at > now);
+        while cache.len() >= max_entries {
+            let oldest = cache
+                .iter()
+                .min_by_key(|entry| entry.value().expires_at)
+                .map(|entry| entry.key().clone());
+            if let Some(evict_key) = oldest {
+                cache.remove(&evict_key);
+            } else {
+                break;
+            }
+        }
+    }
+    cache.insert(
+        key,
+        CachedEntry {
+            value,
+            expires_at: now + ttl,
+        },
+    );
 }
 
 /// Resolves the Authentik base URL (preferring `internalUrl`, falling back to `publicUrl`).
@@ -395,12 +492,17 @@ fn has_valid_launch_url(raw: Option<&str>) -> bool {
     let Some(url) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
     };
-    url.starts_with("https://") || url.starts_with("http://") || url.starts_with('/')
+    url.starts_with("https://")
+        || url.starts_with("http://")
+        || (url.starts_with('/') && !url.starts_with("//"))
 }
 
 fn expand_app_placeholders(app: &mut AuthentikApplication, principal: &Principal) {
     let email = principal.email.as_deref().unwrap_or("");
     if let Some(ref mut url) = app.launch_url {
+        if url.contains("%(username)s") || url.contains("%(email)s") {
+            app.has_user_placeholder = true;
+        }
         *url = url
             .replace("%(username)s", &principal.username)
             .replace("%(email)s", email);
@@ -415,107 +517,31 @@ fn expand_app_placeholders(app: &mut AuthentikApplication, principal: &Principal
 /// Builds fixture applications for `auth.dev` users (`authentik.dev_apps`).
 #[must_use]
 pub fn build_dev_applications(cfg: &Config, principal: &Principal) -> Vec<AuthentikApplication> {
-    if !cfg.authentik.dev_apps.is_empty() {
-        let allowed_groups: HashSet<&str> = principal.groups.iter().map(String::as_str).collect();
-        return cfg
-            .authentik
-            .dev_apps
-            .iter()
-            .filter(|f| {
-                f.allowed_groups.is_empty()
-                    || principal.is_admin()
-                    || f.allowed_groups
-                        .iter()
-                        .any(|g| allowed_groups.contains(g.as_str()))
-            })
-            .map(|f| AuthentikApplication {
-                pk: f.slug.clone(),
-                name: f.name.clone(),
-                slug: f.slug.clone(),
-                group: f.group.clone(),
-                launch_url: Some(f.launch_url.clone()),
-                open_in_new_tab: f.open_in_new_tab,
-                meta_icon: f.icon.clone(),
-                meta_description: f.description.clone().unwrap_or_default(),
-                meta_publisher: f.publisher.clone().unwrap_or_default(),
-            })
-            .collect();
+    if cfg.authentik.dev_apps.is_empty() {
+        return Vec::new();
     }
-
-    default_dev_apps()
-}
-
-fn default_dev_apps() -> Vec<AuthentikApplication> {
-    vec![
-        AuthentikApplication {
-            pk: "dev-keto".to_string(),
-            name: "Keto Workspaces".to_string(),
-            slug: "keto".to_string(),
-            group: "Platform".to_string(),
-            launch_url: Some("https://keto.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-monitor-play".to_string()),
-            meta_description: "Kubernetes-native Linux desktop & app streaming via Selkies 2.x"
-                .to_string(),
-            meta_publisher: "Aelytud".to_string(),
-        },
-        AuthentikApplication {
-            pk: "dev-authentik".to_string(),
-            name: "Authentik".to_string(),
-            slug: "authentik".to_string(),
-            group: "Platform".to_string(),
-            launch_url: Some("https://auth.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-shield-check".to_string()),
-            meta_description: "Identity provider, SSO policies, and directory management"
-                .to_string(),
-            meta_publisher: "Authentik Security".to_string(),
-        },
-        AuthentikApplication {
-            pk: "dev-forgejo".to_string(),
-            name: "Forgejo".to_string(),
-            slug: "forgejo".to_string(),
-            group: "Productivity".to_string(),
-            launch_url: Some("https://git.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-git-branch".to_string()),
-            meta_description: "Self-hosted Git repositories, pull requests, and CI runners"
-                .to_string(),
-            meta_publisher: "Forgejo".to_string(),
-        },
-        AuthentikApplication {
-            pk: "dev-seafile".to_string(),
-            name: "Seafile".to_string(),
-            slug: "seafile".to_string(),
-            group: "Productivity".to_string(),
-            launch_url: Some("https://files.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-hard-drive".to_string()),
-            meta_description: "Encrypted cloud file sync and document library".to_string(),
-            meta_publisher: "Seafile".to_string(),
-        },
-        AuthentikApplication {
-            pk: "dev-immich".to_string(),
-            name: "Immich".to_string(),
-            slug: "immich".to_string(),
-            group: "Media".to_string(),
-            launch_url: Some("https://photos.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-images".to_string()),
-            meta_description: "High-performance self-hosted photo and video library".to_string(),
-            meta_publisher: "Immich".to_string(),
-        },
-        AuthentikApplication {
-            pk: "dev-grafana".to_string(),
-            name: "Grafana".to_string(),
-            slug: "grafana".to_string(),
-            group: "Infrastructure".to_string(),
-            launch_url: Some("https://grafana.homelab.local".to_string()),
-            open_in_new_tab: true,
-            meta_icon: Some("i-lucide-activity".to_string()),
-            meta_description: "Cluster metrics, logs, and Prometheus alerting dashboards"
-                .to_string(),
-            meta_publisher: "Grafana Labs".to_string(),
-        },
-    ]
+    let allowed_groups: HashSet<&str> = principal.groups.iter().map(String::as_str).collect();
+    cfg.authentik
+        .dev_apps
+        .iter()
+        .filter(|f| {
+            f.allowed_groups.is_empty()
+                || principal.is_admin()
+                || f.allowed_groups
+                    .iter()
+                    .any(|g| allowed_groups.contains(g.as_str()))
+        })
+        .map(|f| AuthentikApplication {
+            pk: f.slug.clone(),
+            name: f.name.clone(),
+            slug: f.slug.clone(),
+            group: f.group.clone(),
+            launch_url: Some(f.launch_url.clone()),
+            open_in_new_tab: Some(f.open_in_new_tab),
+            meta_icon: f.icon.clone(),
+            meta_description: f.description.clone().unwrap_or_default(),
+            meta_publisher: f.publisher.clone().unwrap_or_default(),
+            has_user_placeholder: false,
+        })
+        .collect()
 }

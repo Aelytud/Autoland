@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Status } from '@aelytud/kronos-ui';
   import type { ClockFormat } from '../types/portal.js';
 
   interface Props {
@@ -50,19 +51,23 @@
       day: 'numeric'
     }).format(now)
   );
+
+  const allHealthy = $derived(probedCount > 0 && healthyCount === probedCount);
 </script>
 
 <section class="e-greeting">
   <div>
-    <div style="font-size: 16px; line-height: 24px; font-weight: 500">
+    <div style="font-size: 16px; line-height: 24px; font-weight: 500; color: var(--ink)">
       {greeting}, {username}
     </div>
     {#if showStatsSummary}
-      <div class="u-muted" style="font-size: 13px">
-        <span class="u-num">{appCount}</span>
-        {appCount === 1 ? 'application' : 'applications'} available
+      <div class="e-greeting-meta">
+        <span><span class="u-num" style="color: var(--ink)">{appCount}</span> {appCount === 1 ? 'application' : 'applications'} available</span>
         {#if probedCount > 0}
-          · <span class="u-num">{healthyCount}/{probedCount}</span> healthy
+          <span style="color: var(--ink-subtle)" aria-hidden="true">·</span>
+          <Status tone={allHealthy ? 'success' : 'warning'}>
+            {healthyCount}/{probedCount} healthy
+          </Status>
         {/if}
       </div>
     {/if}

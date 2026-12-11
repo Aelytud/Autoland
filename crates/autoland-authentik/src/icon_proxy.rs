@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use autoland_core::Config;
-use autoland_health::ssrf::{SsrfPolicy, validate_ip, validate_url_literal_ip};
+use autoland_core::{Config, ConfigStore};
+use autoland_health::ssrf::{SsrfPolicy, SsrfSafeResolver, validate_url_literal_ip};
 use dashmap::DashMap;
 use futures::StreamExt;
 use reqwest::Client;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
+use tracing::warn;
 use url::Url;
 
 use crate::client::AuthentikError;
@@ -30,20 +31,67 @@ struct CachedIcon {
 /// Hardened reverse proxy & cache for Authentik application icons (`meta_icon`).
 #[derive(Clone)]
 pub struct IconProxy {
-    http: Client,
+    authentik_http: Client,
+    external_http: Client,
     cache: Arc<DashMap<String, CachedIcon>>,
 }
 
 impl IconProxy {
-    pub fn new(timeout_ms: u64) -> Result<Self, AuthentikError> {
-        let http = Client::builder()
-            .timeout(Duration::from_millis(timeout_ms.max(500)))
-            .redirect(Policy::none())
+    pub fn new(timeout_ms: u64, config_store: ConfigStore) -> Result<Self, AuthentikError> {
+        let timeout = Duration::from_millis(timeout_ms.max(500));
+        let redirect_store = config_store.clone();
+        let authentik_redirect = Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 3 {
+                return attempt.stop();
+            }
+            let cfg = redirect_store.get();
+            if matches_authentik_origin(attempt.url(), &cfg) {
+                attempt.follow()
+            } else {
+                attempt.error("authentik icon redirect left configured Authentik origins")
+            }
+        });
+        let authentik_http = Client::builder()
+            .timeout(timeout)
+            .redirect(authentik_redirect)
             .build()?;
+
+        let resolver = Arc::new(SsrfSafeResolver::new(config_store));
+        let external_http = Client::builder()
+            .timeout(timeout)
+            .redirect(Policy::none())
+            .dns_resolver(resolver)
+            .build()?;
+
         Ok(Self {
-            http,
+            authentik_http,
+            external_http,
             cache: Arc::new(DashMap::new()),
         })
+    }
+
+    /// Clears all cached icon assets.
+    pub fn clear_cache(&self) {
+        self.cache.clear();
+    }
+
+    /// Returns a fresh cached icon asset if `raw_icon` is permitted and cached, without hitting upstream.
+    #[must_use]
+    pub fn get_cached(&self, raw_icon: &str, theme: &str, cfg: &Config) -> Option<IconAsset> {
+        let proxy_cfg = &cfg.authentik.icon_proxy;
+        if !proxy_cfg.enabled || proxy_cfg.cache_ttl_secs == 0 {
+            return None;
+        }
+        let clean_theme = normalize_theme(theme);
+        let resolved_url = resolve_icon_url(raw_icon, clean_theme, cfg).ok()?;
+        if !is_allowed_icon_origin(&resolved_url, cfg) {
+            return None;
+        }
+        let cache_key = resolved_url.to_string();
+        self.cache
+            .get(&cache_key)
+            .filter(|entry| entry.expires_at > Instant::now())
+            .map(|entry| entry.asset.clone())
     }
 
     /// Fetches, validates, caches, and returns an icon asset for `raw_icon`.
@@ -61,10 +109,7 @@ impl IconProxy {
             });
         }
 
-        let clean_theme = match theme.trim().to_ascii_lowercase().as_str() {
-            "light" => "light",
-            _ => "dark",
-        };
+        let clean_theme = normalize_theme(theme);
         let resolved_url = resolve_icon_url(raw_icon, clean_theme, cfg)?;
 
         if !is_allowed_icon_origin(&resolved_url, cfg) {
@@ -77,28 +122,21 @@ impl IconProxy {
             });
         }
 
+        let is_authentik_origin = matches_authentik_origin(&resolved_url, cfg);
         // Enforce SSRF policy for external icon hosts (outside configured Authentik origins)
-        if !matches_authentik_origin(&resolved_url, cfg) {
+        if !is_authentik_origin {
             let policy =
                 SsrfPolicy::from_config(&cfg.health.ssrf).map_err(|e| AuthentikError::Icon {
                     status: 500,
-                    message: e.to_string(),
+                    message: format!("invalid SSRF configuration: {e}"),
                 })?;
-            validate_url_literal_ip(&resolved_url, &policy).map_err(|e| AuthentikError::Icon {
-                status: 403,
-                message: e.to_string(),
-            })?;
-            if let Some(host) = resolved_url.host_str() {
-                let port = resolved_url.port_or_known_default().unwrap_or(80);
-                if let Ok(addrs) = tokio::net::lookup_host((host, port)).await {
-                    for addr in addrs {
-                        validate_ip(addr.ip(), &policy).map_err(|e| AuthentikError::Icon {
-                            status: 403,
-                            message: e.to_string(),
-                        })?;
-                    }
+            validate_url_literal_ip(&resolved_url, &policy).map_err(|e| {
+                warn!(url = %resolved_url, error = %e, "blocked icon URL by SSRF literal policy");
+                AuthentikError::Icon {
+                    status: 403,
+                    message: "icon blocked by SSRF policy".to_string(),
                 }
-            }
+            })?;
         }
 
         let cache_key = resolved_url.to_string();
@@ -109,15 +147,29 @@ impl IconProxy {
             return Ok(entry.asset.clone());
         }
 
-        let resp = self
-            .http
-            .get(resolved_url)
-            .send()
-            .await
-            .map_err(|e| AuthentikError::Icon {
-                status: 502,
-                message: format!("failed to fetch upstream icon: {e}"),
-            })?;
+        let client = if is_authentik_origin {
+            &self.authentik_http
+        } else {
+            &self.external_http
+        };
+
+        let resp = client.get(resolved_url).send().await.map_err(|e| {
+            let msg = e.to_string();
+            let ssrf_blocked =
+                msg.contains("SSRF") || msg.contains("blocked") || msg.contains("DnsLookup");
+            warn!(error = %e, ssrf_blocked, "failed to fetch upstream icon");
+            if ssrf_blocked && !is_authentik_origin {
+                AuthentikError::Icon {
+                    status: 403,
+                    message: "icon blocked by SSRF policy".to_string(),
+                }
+            } else {
+                AuthentikError::Icon {
+                    status: 502,
+                    message: "failed to fetch upstream icon".to_string(),
+                }
+            }
+        })?;
 
         if !resp.status().is_success() {
             return Err(AuthentikError::Icon {
@@ -215,14 +267,24 @@ impl IconProxy {
     }
 }
 
-/// Resolves relative `/media/...` paths against Authentik and substitutes `%(theme)s`.
+fn normalize_theme(theme: &str) -> &'static str {
+    match theme.trim().to_ascii_lowercase().as_str() {
+        "light" => "light",
+        _ => "dark",
+    }
+}
+
+/// Resolves relative `/media/...` paths against Authentik, rewrites `public_url` -> `internal_url`,
+/// and substitutes `%(theme)s`.
 pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &Config) -> Result<Url, AuthentikError> {
     let substituted = raw.trim().replace("%(theme)s", theme);
     if substituted.starts_with("http://") || substituted.starts_with("https://") {
-        return Url::parse(&substituted).map_err(|e| AuthentikError::Icon {
+        let mut parsed = Url::parse(&substituted).map_err(|e| AuthentikError::Icon {
             status: 400,
             message: format!("invalid icon URL: {e}"),
-        });
+        })?;
+        rewrite_public_to_internal(&mut parsed, cfg);
+        return Ok(parsed);
     }
 
     let base_raw = if !cfg.authentik.internal_url.trim().is_empty() {
@@ -252,6 +314,36 @@ pub fn resolve_icon_url(raw: &str, theme: &str, cfg: &Config) -> Result<Url, Aut
         })
 }
 
+fn rewrite_public_to_internal(url: &mut Url, cfg: &Config) {
+    let public_raw = cfg.authentik.public_url.trim();
+    let internal_raw = cfg.authentik.internal_url.trim();
+    if public_raw.is_empty() || internal_raw.is_empty() {
+        return;
+    }
+    let (Ok(public_base), Ok(internal_base)) = (Url::parse(public_raw), Url::parse(internal_raw))
+    else {
+        return;
+    };
+    if !same_origin(url, &public_base) {
+        return;
+    }
+    let Some(internal_host) = internal_base.host_str() else {
+        return;
+    };
+    let _ = url.set_scheme(internal_base.scheme());
+    let _ = url.set_host(Some(internal_host));
+    let _ = url.set_port(internal_base.port());
+}
+
+fn same_origin(a: &Url, b: &Url) -> bool {
+    let (Some(ha), Some(hb)) = (a.host_str(), b.host_str()) else {
+        return false;
+    };
+    a.scheme() == b.scheme()
+        && ha.eq_ignore_ascii_case(hb)
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
 fn matches_authentik_origin(target: &Url, cfg: &Config) -> bool {
     let Some(target_host) = target.host_str().map(str::to_ascii_lowercase) else {
         return false;
@@ -262,7 +354,9 @@ fn matches_authentik_origin(target: &Url, cfg: &Config) -> bool {
         cfg.authentik.internal_url.as_str(),
         cfg.authentik.public_url.as_str(),
     ] {
-        if let Ok(base) = Url::parse(allowed)
+        let trimmed = allowed.trim();
+        if !trimmed.is_empty()
+            && let Ok(base) = Url::parse(trimmed)
             && base.scheme() == target.scheme()
             && base
                 .host_str()

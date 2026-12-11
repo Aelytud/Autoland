@@ -5,6 +5,7 @@ use autoland_authentik::{AuthentikClient, IconProxy};
 use autoland_core::{Config, ConfigStore, build_rbac_service};
 use autoland_health::HealthRegistry;
 use dashmap::DashMap;
+use kronos_http::CancellationToken;
 use kronos_rbac::{MemoryRbacStore, RbacService};
 
 use crate::keto::KetoClient;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub rbac: RbacService,
     pub sse_per_user: Arc<DashMap<String, usize>>,
     pub sse_total: Arc<AtomicUsize>,
+    pub shutdown: CancellationToken,
 }
 
 impl AppState {
@@ -29,10 +31,11 @@ impl AppState {
         config: ConfigStore,
         health: HealthRegistry,
         rbac: RbacService,
+        shutdown: CancellationToken,
     ) -> anyhow::Result<Self> {
         let cfg = config.get();
         let authentik = AuthentikClient::new(cfg.authentik.request_timeout_ms)?;
-        let icon_proxy = IconProxy::new(cfg.authentik.request_timeout_ms)?;
+        let icon_proxy = IconProxy::new(cfg.authentik.request_timeout_ms, config.clone())?;
         health.sync_static_targets(&cfg);
 
         Ok(Self {
@@ -45,12 +48,18 @@ impl AppState {
             rbac,
             sse_per_user: Arc::new(DashMap::new()),
             sse_total: Arc::new(AtomicUsize::new(0)),
+            shutdown,
         })
     }
 
     /// Convenience constructor for tests using a fixed [`Config`] and an in-memory RBAC store.
     pub fn for_tests(cfg: Config) -> anyhow::Result<Self> {
         let rbac = build_rbac_service(Arc::new(MemoryRbacStore::new()), &cfg);
-        Self::build(ConfigStore::fixed(cfg), HealthRegistry::new(), rbac)
+        Self::build(
+            ConfigStore::fixed(cfg),
+            HealthRegistry::new(),
+            rbac,
+            CancellationToken::new(),
+        )
     }
 }

@@ -85,27 +85,6 @@ async fn serve(source: Source) -> anyhow::Result<()> {
 
     let health = HealthRegistry::new();
     health.sync_static_targets(&cfg);
-    {
-        let health = health.clone();
-        let mut updates = config.subscribe();
-        let shutdown = shutdown.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    changed = updates.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-                        let next = updates.borrow_and_update().clone();
-                        counter!("autoland_config_reloads_total").increment(1);
-                        health.sync_static_targets(&next);
-                    }
-                }
-            }
-        });
-    }
-    spawn_prober(config.clone(), health.clone(), shutdown.clone());
 
     let rbac_store: Arc<dyn RbacStore> = match &cfg.rbac_store_path {
         Some(path) => Arc::new(FileRbacStore::open_or_fallback(path)),
@@ -120,10 +99,53 @@ async fn serve(source: Source) -> anyhow::Result<()> {
         .permission_resolver(Arc::new(rbac.clone()))
         .build()
         .context("failed to initialize authentication")?;
-    let state = AppState::build(config, health, rbac)?;
+    let state = AppState::build(
+        config.clone(),
+        health.clone(),
+        rbac.clone(),
+        shutdown.clone(),
+    )?;
 
-    kronos_http::Server::new(cfg.server.clone())
-        .with_metrics(metrics)
+    {
+        let health = health.clone();
+        let authentik = state.authentik.clone();
+        let icon_proxy = state.icon_proxy.clone();
+        let mut updates = config.subscribe();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = updates.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let next = updates.borrow_and_update().clone();
+                        counter!("autoland_config_reloads_total").increment(1);
+                        authentik.clear_caches();
+                        icon_proxy.clear_cache();
+                        health.sync_static_targets(&next);
+                    }
+                }
+            }
+        });
+    }
+    spawn_prober(config, health, shutdown.clone());
+
+    let server = kronos_http::Server::new(cfg.server.clone()).with_metrics(metrics);
+    {
+        let rbac_check = rbac;
+        server.health().add_check("rbac", move || {
+            let rbac = rbac_check.clone();
+            async move {
+                rbac.list_groups()
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("RBAC store check failed: {e}"))
+            }
+        });
+    }
+    server
         .serve(auth.install(autoland_server::router(state)), shutdown)
         .await
 }

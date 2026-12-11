@@ -605,3 +605,69 @@ async fn json_body(app: Router, uri: &str) -> Value {
     assert_eq!(resp.status(), StatusCode::OK);
     serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), 65536).await.unwrap()).unwrap()
 }
+
+#[tokio::test]
+async fn dev_portal_without_fixtures_returns_genuine_empty_state() {
+    let cfg = dev_config();
+    let app = build_app(AppState::for_tests(cfg).unwrap()).await;
+    let body = json_body(app, "/api/v1/portal").await;
+    assert_eq!(body["apps"], json!([]));
+    assert_eq!(body["groups"], json!([]));
+}
+
+#[tokio::test]
+async fn cached_icons_bypass_rate_limiter_and_sse_rejects_when_health_disabled() {
+    let ak = AxumRouter::new().route(
+        "/media/cached.svg",
+        get(|| async {
+            (
+                [(CONTENT_TYPE, "image/svg+xml")],
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, ak).await;
+    });
+
+    let mut cfg = dev_config();
+    cfg.authentik.internal_url = format!("http://{addr}");
+    cfg.limits.icons_per_min = 1;
+    cfg.authentik.dev_apps = vec![DevAppFixture {
+        name: "Cached".to_string(),
+        slug: "cached".to_string(),
+        group: "Platform".to_string(),
+        launch_url: "https://cached.example.com".to_string(),
+        icon: Some("/media/cached.svg".to_string()),
+        ..Default::default()
+    }];
+
+    let state = AppState::for_tests(cfg).unwrap();
+    let app = build_app(state).await;
+
+    // First cold icon fetch charges limit=1 and succeeds
+    let first = app
+        .clone()
+        .oneshot(request("/api/v1/icons/cached"))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+
+    // Subsequent warm cache hits succeed without hitting rate limit
+    for _ in 0..3 {
+        let hit = app
+            .clone()
+            .oneshot(request("/api/v1/icons/cached"))
+            .await
+            .unwrap();
+        assert_eq!(hit.status(), StatusCode::OK);
+    }
+
+    // SSE returns 503 Service Unavailable when health.enabled = false
+    let sse = app.oneshot(request("/api/v1/status/events")).await.unwrap();
+    assert_eq!(sse.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    handle.abort();
+}

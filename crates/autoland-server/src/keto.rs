@@ -1,7 +1,8 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use autoland_core::{Config, KetoWidgetMode};
 use kronos_auth::Principal;
+use metrics::{counter, histogram};
 use reqwest::Client;
 use reqwest::header::{HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
@@ -98,7 +99,12 @@ impl KetoClient {
 
     /// Queries Keto in `server-proxy` mode or returns `browser-direct` / disabled metadata.
     /// Always degrades gracefully (`available: false`, empty list) if Keto is unreachable.
-    pub async fn fetch_widget(&self, principal: &Principal, cfg: &Config) -> KetoWidgetResponse {
+    pub async fn fetch_widget(
+        &self,
+        principal: &Principal,
+        cfg: &Config,
+        request_id: Option<&str>,
+    ) -> KetoWidgetResponse {
         let widget = &cfg.widgets.keto;
         if !widget.enabled {
             return KetoWidgetResponse {
@@ -139,25 +145,52 @@ impl KetoClient {
         let mut req = self
             .http
             .get(&endpoint)
-            .timeout(Duration::from_millis(widget.timeout_ms.max(200)))
-            .header("X-authentik-username", &principal.username)
-            .header("X-authentik-uid", &principal.subject)
-            .header("X-authentik-groups", principal.groups.join("|"));
+            .timeout(Duration::from_millis(widget.timeout_ms.max(200)));
 
+        if let Some(val) = sanitize_header_value(&principal.username) {
+            req = req.header("X-authentik-username", val);
+        }
+        if let Some(val) = sanitize_header_value(&principal.subject) {
+            req = req.header("X-authentik-uid", val);
+        }
+        let groups_joined = principal.groups.join("|");
+        if let Some(val) = sanitize_header_value(&groups_joined) {
+            req = req.header("X-authentik-groups", val);
+        }
         if let Some(ref email) = principal.email {
-            req = req.header("X-authentik-email", email);
+            if let Some(val) = sanitize_header_value(email) {
+                req = req.header("X-authentik-email", val);
+            } else {
+                warn!("omitted Keto X-authentik-email header due to invalid characters");
+            }
         }
-
-        if let Some(hdr_val) = widget.shared_secret.as_deref()
-            && let (Ok(name), Ok(val)) = (
-                HeaderName::from_bytes(widget.shared_secret_header.trim().as_bytes()),
-                HeaderValue::from_str(hdr_val.trim()),
-            )
+        if let Some(rid) = request_id.map(str::trim).filter(|s| !s.is_empty())
+            && let Ok(val) = HeaderValue::from_str(rid)
         {
-            req = req.header(name, val);
+            req = req.header("x-request-id", val);
         }
 
-        match req.send().await {
+        if let Some(hdr_val) = widget.shared_secret.as_deref() {
+            let trimmed_name = widget.shared_secret_header.trim();
+            let trimmed_val = hdr_val.trim();
+            match (
+                HeaderName::from_bytes(trimmed_name.as_bytes()),
+                HeaderValue::from_str(trimmed_val),
+            ) {
+                (Ok(name), Ok(val)) => {
+                    req = req.header(name, val);
+                }
+                _ => {
+                    warn!(
+                        header = %trimmed_name,
+                        "widgets.keto.shared_secret or shared_secret_header contains invalid HTTP header characters"
+                    );
+                }
+            }
+        }
+
+        let started = Instant::now();
+        let outcome = match req.send().await {
             Ok(resp) if resp.status().is_success() => match resp
                 .json::<Vec<RawKetoWorkspace>>()
                 .await
@@ -203,6 +236,7 @@ impl KetoClient {
                         rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
                     });
 
+                    counter!("autoland_keto_widget_requests_total", "outcome" => "ok").increment(1);
                     KetoWidgetResponse {
                         enabled: true,
                         mode: widget.mode,
@@ -213,18 +247,39 @@ impl KetoClient {
                 }
                 Err(err) => {
                     warn!(error = %err, "failed to decode Keto workspaces response");
+                    counter!("autoland_keto_widget_requests_total", "outcome" => "decode_error")
+                        .increment(1);
                     unavailable_keto(widget.mode, widget.public_url.clone())
                 }
             },
             Ok(resp) => {
                 warn!(status = %resp.status(), "Keto API returned non-success status");
+                counter!("autoland_keto_widget_requests_total", "outcome" => "http_error")
+                    .increment(1);
                 unavailable_keto(widget.mode, widget.public_url.clone())
             }
             Err(err) => {
                 warn!(error = %err, "Keto API unreachable; degrading widget gracefully");
+                counter!("autoland_keto_widget_requests_total", "outcome" => "transport_error")
+                    .increment(1);
                 unavailable_keto(widget.mode, widget.public_url.clone())
             }
-        }
+        };
+        histogram!("autoland_keto_widget_request_duration_seconds")
+            .record(started.elapsed().as_secs_f64());
+        outcome
+    }
+}
+
+fn sanitize_header_value(raw: &str) -> Option<HeaderValue> {
+    if let Ok(val) = HeaderValue::from_str(raw) {
+        return Some(val);
+    }
+    let cleaned: String = raw.chars().filter(|c| matches!(c, ' '..='~')).collect();
+    if cleaned.is_empty() {
+        None
+    } else {
+        HeaderValue::from_str(&cleaned).ok()
     }
 }
 

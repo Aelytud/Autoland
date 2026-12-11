@@ -376,7 +376,10 @@
 
         {#if recentApps.length > 0 && selectedGroup === 'All' && !filterQuery.trim()}
           <section>
-            <h2 class="e-group-title">Recently launched</h2>
+            <h2 class="e-group-title">
+              <span>Recently launched</span>
+              <span class="e-group-count">{recentApps.length}</span>
+            </h2>
             <div class="e-inline-list">
               {#each recentApps as app (`recent-${app.id}`)}
                 <a
@@ -386,7 +389,11 @@
                   class="e-chip-link"
                   onclick={() => recordLaunch(app.id)}
                 >
-                  <span>{app.name}</span>
+                  {#if healthEnabled && !app.probeDisabled}
+                    <Status tone={healthTone(healthMap[app.id]?.state)}>{app.name}</Status>
+                  {:else}
+                    <span>{app.name}</span>
+                  {/if}
                   <Icon name="external" />
                 </a>
               {/each}
@@ -394,13 +401,40 @@
           </section>
         {/if}
 
-        <div class="u-toolbar">
+        <div class="u-toolbar" style="flex-wrap: wrap; gap: 10px">
           <Input
             bind:value={filterQuery}
             icon="search"
             placeholder="Filter applications"
             hotkey="/"
           />
+          <div class="e-group-pills" role="tablist" aria-label="Filter by group">
+            <button
+              type="button"
+              class={['e-group-pill', selectedGroup === 'All' && 'is-active'].filter(Boolean).join(' ')}
+              onclick={() => setSelectedGroup('All')}
+            >
+              All ({apps.length})
+            </button>
+            {#if pinnedApps.length > 0}
+              <button
+                type="button"
+                class={['e-group-pill', selectedGroup === 'Pinned' && 'is-active'].filter(Boolean).join(' ')}
+                onclick={() => setSelectedGroup('Pinned')}
+              >
+                Pinned ({pinnedApps.length})
+              </button>
+            {/if}
+            {#each portal?.groups ?? [] as grp (grp.name)}
+              <button
+                type="button"
+                class={['e-group-pill', selectedGroup === grp.name && 'is-active'].filter(Boolean).join(' ')}
+                onclick={() => setSelectedGroup(grp.name)}
+              >
+                {grp.title || grp.name}
+              </button>
+            {/each}
+          </div>
           <span class="u-spacer"></span>
           <span class="u-muted u-num" style="font-size: 13px">
             {filteredApps.length} shown
@@ -460,7 +494,10 @@
           <div style="display: flex; flex-direction: column; gap: var(--space-6)">
             {#if pinnedApps.length > 0 && selectedGroup === 'All' && !filterQuery.trim()}
               <section>
-                <h2 class="e-group-title">Pinned</h2>
+                <h2 class="e-group-title">
+                  <span>Pinned</span>
+                  <span class="e-group-count">{pinnedApps.length}</span>
+                </h2>
                 <div class="e-app-grid">
                   {#each pinnedApps as app (`pin-${app.id}`)}
                     <AppCard
@@ -482,7 +519,10 @@
 
             {#each groupedSections as section (section.name)}
               <section>
-                <h2 class="e-group-title">{section.title}</h2>
+                <h2 class="e-group-title">
+                  <span>{section.title}</span>
+                  <span class="e-group-count">{section.items.length}</span>
+                </h2>
                 <div class="e-app-grid">
                   {#each section.items as app (app.id)}
                     <AppCard

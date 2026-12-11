@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Icon, Status, getKronosTheme, type Tone } from '@aelytud/kronos-ui';
+  import { AppTile, getKronosTheme, type Tone } from '@aelytud/kronos-ui';
   import type { PortalApp, TargetHealth } from '../types/portal.js';
 
   interface Props {
@@ -24,20 +24,11 @@
     onlaunch
   }: Props = $props();
 
-  let imgFailed = $state(false);
   const activeTheme = $derived(getKronosTheme());
-  const isDark = $derived(
-    activeTheme !== 'light'
-  );
-
-  $effect(() => {
-    void app.iconUrl;
-    void isDark;
-    imgFailed = false;
-  });
+  const isDark = $derived(activeTheme !== 'light');
 
   const iconSrc = $derived(
-    app.iconUrl ? `${app.iconUrl}?theme=${isDark ? 'dark' : 'light'}` : null
+    app.iconUrl ? `${app.iconUrl}?theme=${isDark ? 'dark' : 'light'}` : undefined
   );
 
   function healthTone(state?: TargetHealth['state']): Tone | undefined {
@@ -55,61 +46,19 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<article
-  class={['e-app-card', selected ? 'is-selected' : ''].filter(Boolean).join(' ')}
-  onclick={() => onselect?.(app)}
->
-  <div class="e-app-head">
-    <a
-      href={app.launchUrl}
-      target={app.openInNewTab ? '_blank' : undefined}
-      rel={app.openInNewTab ? 'noopener noreferrer' : undefined}
-      class="e-app-link"
-      onclick={(ev) => {
-        ev.stopPropagation();
-        onlaunch?.(app.id);
-      }}
-    >
-      <span class="e-app-glyph">
-        {#if iconSrc && !imgFailed}
-          <img
-            src={iconSrc}
-            alt={app.name}
-            loading="lazy"
-            onerror={() => {
-              imgFailed = true;
-            }}
-          />
-        {:else}
-          <Icon name="external" />
-        {/if}
-      </span>
-      <span class="e-app-name">{app.name}</span>
-    </a>
-    <Button
-      variant="ghost"
-      size="sm"
-      icon={pinned ? 'check' : 'plus'}
-      tooltip={pinned ? `Unpin ${app.name}` : `Pin ${app.name}`}
-      onclick={(ev) => {
-        ev.stopPropagation();
-        ontogglepin?.(app.id);
-      }}
-    />
-  </div>
-
-  <p class="e-app-desc">
-    {app.description || app.launchUrl}
-  </p>
-
-  <div class="e-app-foot">
-    <span>{app.publisher || app.group}</span>
-    {#if healthEnabled && !app.probeDisabled}
-      <Status tone={healthTone(health?.state)}>
-        {healthLabel(app, health)}
-      </Status>
-    {/if}
-  </div>
-</article>
+<AppTile
+  name={app.name}
+  description={app.description || app.launchUrl}
+  href={app.launchUrl}
+  image={iconSrc}
+  external={app.openInNewTab}
+  favorite={pinned}
+  onfavorite={() => ontogglepin?.(app.id)}
+  meta={app.publisher || app.group}
+  badge={app.badge ?? undefined}
+  statusTone={healthEnabled && !app.probeDisabled ? healthTone(health?.state) : undefined}
+  statusLabel={healthEnabled && !app.probeDisabled ? healthLabel(app, health) : undefined}
+  {selected}
+  oninspect={() => onselect?.(app)}
+  onclick={() => onlaunch?.(app.id)}
+/>

@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
+use std::error::Error as StdError;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoland_core::{Config, ConfigStore};
@@ -11,7 +13,7 @@ use metrics::{gauge, histogram};
 use reqwest::Client;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 use tracing::{debug, warn};
 use url::Url;
 
@@ -64,12 +66,16 @@ pub struct ProbeTarget {
     pub last_seen: Instant,
 }
 
+type ProbeClientKey = (u64, bool, bool);
+
 /// Shared registry storing registered probe targets and current health snapshots.
 #[derive(Clone)]
 pub struct HealthRegistry {
     targets: Arc<DashMap<String, ProbeTarget>>,
     statuses: Arc<DashMap<String, TargetHealth>>,
     tx: broadcast::Sender<TargetHealth>,
+    notify: Arc<Notify>,
+    client_cache: Arc<Mutex<Option<(ProbeClientKey, Client)>>>,
 }
 
 impl Default for HealthRegistry {
@@ -86,7 +92,14 @@ impl HealthRegistry {
             targets: Arc::new(DashMap::new()),
             statuses: Arc::new(DashMap::new()),
             tx,
+            notify: Arc::new(Notify::new()),
+            client_cache: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Waits until new or updated targets signal an immediate probe cycle.
+    pub async fn wait_for_trigger(&self) {
+        self.notify.notified().await;
     }
 
     /// Subscribes to live [`TargetHealth`] updates emitted by the background prober.
@@ -156,20 +169,66 @@ impl HealthRegistry {
 
     fn upsert_target(&self, target: ProbeTarget) {
         let id = target.id.clone();
-        let initial_state = if target.disabled {
-            HealthState::Disabled
-        } else {
-            HealthState::Unknown
+        let disabled = target.disabled;
+        let (is_new, url_changed, was_disabled) = {
+            let prev = self.targets.get(&id);
+            (
+                prev.is_none(),
+                prev.as_ref().is_some_and(|p| p.url != target.url),
+                prev.as_ref().is_some_and(|p| p.disabled),
+            )
         };
+        let should_notify = !disabled && (is_new || url_changed || was_disabled);
+
         self.targets.insert(id.clone(), target);
-        self.statuses.entry(id.clone()).or_insert(TargetHealth {
-            id,
-            state: initial_state,
-            http_status: None,
-            latency_ms: None,
-            checked_at: None,
-            message: None,
-        });
+        if disabled {
+            let changed = self
+                .statuses
+                .get(&id)
+                .is_none_or(|prev| prev.state != HealthState::Disabled);
+            let status = TargetHealth {
+                id: id.clone(),
+                state: HealthState::Disabled,
+                http_status: None,
+                latency_ms: None,
+                checked_at: Some(Utc::now()),
+                message: Some("probing disabled".to_string()),
+            };
+            self.statuses.insert(id, status.clone());
+            if changed {
+                let _ = self.tx.send(status);
+            }
+        } else {
+            let was_status_disabled = self
+                .statuses
+                .get(&id)
+                .is_some_and(|prev| prev.state == HealthState::Disabled);
+            if was_status_disabled {
+                let status = TargetHealth {
+                    id: id.clone(),
+                    state: HealthState::Unknown,
+                    http_status: None,
+                    latency_ms: None,
+                    checked_at: None,
+                    message: None,
+                };
+                self.statuses.insert(id, status.clone());
+                let _ = self.tx.send(status);
+            } else {
+                self.statuses.entry(id.clone()).or_insert(TargetHealth {
+                    id,
+                    state: HealthState::Unknown,
+                    http_status: None,
+                    latency_ms: None,
+                    checked_at: None,
+                    message: None,
+                });
+            }
+        }
+
+        if should_notify {
+            self.notify.notify_one();
+        }
     }
 
     /// Returns health statuses strictly filtered to `allowed_ids`.
@@ -233,7 +292,7 @@ impl HealthRegistry {
             return;
         }
 
-        let client = match build_probe_client(config_store, &cfg) {
+        let client = match self.get_or_build_client(config_store, &cfg) {
             Ok(c) => c,
             Err(err) => {
                 warn!(error = %err, "failed to construct health prober HTTP client");
@@ -264,6 +323,9 @@ impl HealthRegistry {
             .await;
 
         for update in updates {
+            if !self.targets.contains_key(&update.id) {
+                continue;
+            }
             gauge!("autoland_health_probe_status", "target" => update.id.clone())
                 .set(update.state.as_gauge());
             if let Some(ms) = update.latency_ms {
@@ -282,6 +344,36 @@ impl HealthRegistry {
             }
         }
     }
+
+    fn get_or_build_client(
+        &self,
+        config_store: &ConfigStore,
+        cfg: &Config,
+    ) -> Result<Client, reqwest::Error> {
+        let key = (
+            cfg.health.timeout_ms.max(200),
+            cfg.health.follow_redirects,
+            cfg.health.allow_tls_insecure,
+        );
+        {
+            let guard = self
+                .client_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some((cached_key, cached_client)) = guard.as_ref()
+                && *cached_key == key
+            {
+                return Ok(cached_client.clone());
+            }
+        }
+        let built = build_probe_client(config_store, cfg)?;
+        let mut guard = self
+            .client_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Some((key, built.clone()));
+        Ok(built)
+    }
 }
 
 /// Spawns the asynchronous background health prober task.
@@ -298,6 +390,16 @@ pub fn spawn_prober(
             let sleep = tokio::time::sleep(Duration::from_secs(interval_secs));
             tokio::select! {
                 () = sleep => {}
+                () = registry.wait_for_trigger() => {
+                    // Debounce bursts of catalog/target registrations into a single probe pass.
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_millis(250)) => {}
+                        () = shutdown.cancelled() => {
+                            debug!("health prober shutting down");
+                            break;
+                        }
+                    }
+                }
                 () = shutdown.cancelled() => {
                     debug!("health prober shutting down");
                     break;
@@ -355,25 +457,27 @@ async fn probe_single_target(
     let parsed = match Url::parse(&target.url) {
         Ok(u) => u,
         Err(err) => {
+            warn!(target = %target.id, error = %err, "invalid health probe URL");
             return TargetHealth {
                 id: target.id.clone(),
                 state: HealthState::Down,
                 http_status: None,
                 latency_ms: None,
                 checked_at: Some(Utc::now()),
-                message: Some(format!("invalid probe URL: {err}")),
+                message: Some("invalid probe URL".to_string()),
             };
         }
     };
 
     if let Err(err) = validate_url_literal_ip(&parsed, policy) {
+        warn!(target = %target.id, error = %err, "health probe blocked by SSRF policy");
         return TargetHealth {
             id: target.id.clone(),
             state: HealthState::Down,
             http_status: None,
             latency_ms: None,
             checked_at: Some(Utc::now()),
-            message: Some(err.to_string()),
+            message: Some("blocked by SSRF policy".to_string()),
         };
     }
 
@@ -411,14 +515,43 @@ async fn probe_single_target(
         }
         Err(err) => {
             let latency_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            debug!(target = %target.id, error = %err, "health probe request failed");
             TargetHealth {
                 id: target.id.clone(),
                 state: HealthState::Down,
                 http_status: None,
                 latency_ms: Some(latency_ms),
                 checked_at: Some(Utc::now()),
-                message: Some(err.to_string()),
+                message: Some(sanitize_probe_error(&err).to_string()),
             }
         }
+    }
+}
+
+fn sanitize_probe_error(err: &reqwest::Error) -> &'static str {
+    let mut chain = String::new();
+    let _ = write!(chain, "{err}");
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        let _ = write!(chain, " {src}");
+        cur = src.source();
+    }
+    let lower = chain.to_ascii_lowercase();
+    if lower.contains("ssrf") || lower.contains("blocked by ssrf") {
+        "blocked by SSRF policy"
+    } else if err.is_timeout() {
+        "timeout"
+    } else if err.is_redirect() {
+        "redirect blocked or limit exceeded"
+    } else if lower.contains("tls")
+        || lower.contains("ssl")
+        || lower.contains("certificate")
+        || lower.contains("handshake")
+    {
+        "TLS error"
+    } else if lower.contains("dns") || lower.contains("lookup") || lower.contains("resolve") {
+        "DNS resolution failed"
+    } else {
+        "connection failed"
     }
 }
