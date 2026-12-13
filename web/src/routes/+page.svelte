@@ -1,572 +1,509 @@
 <script lang="ts">
   import {
+    BrandIconPicker,
+    BrandMark,
     Button,
     Callout,
-    CopyValue,
+    ContextMenu,
+    Dialog,
     EmptyState,
     ErrorState,
     Icon,
-    Input,
-    Inspector,
-    LoadingBar,
-    PageHeader,
-    Skeleton,
-    Status,
-    Table,
-    getKronosTheme,
+    ListSkeleton,
+    brandIcon,
+    matchBrandIcon,
+    pushToast,
     registerHotkey,
-    type MetaItem,
-    type TableColumn,
-    type Tone
+    type BrandIcon,
+    type MenuItem,
+    Drawer,
+    Segmented,
+    Switch
   } from '@aelytud/kronos-ui';
-  import AppCard from '$lib/components/AppCard.svelte';
-  import { session } from '$lib/state/session.svelte.js';
-  import GreetingBar from '$lib/components/GreetingBar.svelte';
+  import WallpaperArt from '$lib/components/WallpaperArt.svelte';
+  import { pictureToDataUrl, prefs, resetPrefs, savePrefs, type Wallpaper } from '$lib/prefs.svelte.js';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
+  import { session } from '$lib/state/session.svelte.js';
   import {
-    getDensity,
-    getSettings,
     getPinnedIds,
     getPortalError,
     getPortalState,
     getRecentIds,
-    getSelectedGroup,
+    getSettings,
     isPinned,
     isPortalLoading,
     isPortalRefreshing,
     loadPortal,
     recordLaunch,
-    setSelectedGroup,
-    toggleDensity,
     togglePin
   } from '$lib/state/portal.svelte.js';
-  import type { PortalApp, TargetHealth } from '$lib/types/portal.js';
-
-  let filterQuery = $state('');
-  let selectedAppId = $state<string | null>(null);
-  let brokenIcons = $state<Record<string, boolean>>({});
+  import type { PortalApp } from '$lib/types/portal.js';
+  import { KINDS, purposeOf, purposeScore, type Purpose } from '$lib/purposes.js';
 
   const settings = $derived(getSettings());
   const portal = $derived(getPortalState());
-  const selectedGroup = $derived(getSelectedGroup());
   const loading = $derived(isPortalLoading());
   const refreshing = $derived(isPortalRefreshing());
   const error = $derived(getPortalError());
   const pinnedIds = $derived(getPinnedIds());
   const recentIds = $derived(getRecentIds());
-  const density = $derived(getDensity());
-  const activeTheme = $derived(getKronosTheme());
-  const isDark = $derived(
-    activeTheme !== 'light'
-  );
   const canRead = $derived(session.isAdmin || session.can('apps.read'));
   const canRefresh = $derived(session.isAdmin || session.can('apps.refresh'));
-  const autolandGroups = $derived(
-    (session.user?.groups ?? []).filter((g) => g.startsWith('grp-autoland-'))
-  );
 
-  $effect(() => {
-    void isDark;
-    brokenIcons = {};
-  });
+  const apps = $derived((portal?.apps ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder));
+  const health = $derived(portal?.health ?? {});
+  const byId = $derived(new Map(apps.map((a) => [a.id, a])));
+  const pinned = $derived(pinnedIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a)));
+  const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 5));
 
-  const apps = $derived(portal?.apps ?? []);
-  const healthMap = $derived(portal?.health ?? {});
-  const healthEnabled = $derived(portal?.healthEnabled ?? false);
-
-  const pinnedApps = $derived(
-    pinnedIds
-      .map((id) => apps.find((a) => a.id === id))
-      .filter((a): a is PortalApp => Boolean(a))
-  );
-
-  const recentApps = $derived(
-    recentIds
-      .map((id) => apps.find((a) => a.id === id))
-      .filter((a): a is PortalApp => Boolean(a))
-      .slice(0, 6)
-  );
-
-  const healthStats = $derived.by(() => {
-    let healthyCount = 0;
-    let probedCount = 0;
-    for (const app of apps) {
-      if (app.probeDisabled || !healthEnabled) continue;
-      probedCount += 1;
-      const st = healthMap[app.id]?.state;
-      if (st === 'up' || st === 'degraded') healthyCount += 1;
-    }
-    return { healthyCount, probedCount };
-  });
-
-  const filteredApps = $derived.by(() => {
-    const q = filterQuery.trim().toLowerCase();
-    return apps.filter((app) => {
-      if (selectedGroup === 'Pinned' && !isPinned(app.id)) return false;
-      if (selectedGroup !== 'All' && selectedGroup !== 'Pinned' && app.group !== selectedGroup) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        app.name.toLowerCase().includes(q) ||
-        app.slug.toLowerCase().includes(q) ||
-        app.group.toLowerCase().includes(q) ||
-        (app.description || '').toLowerCase().includes(q) ||
-        (app.publisher || '').toLowerCase().includes(q) ||
-        app.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  });
-
-  const groupedSections = $derived.by(() => {
-    const groupMeta = new Map((portal?.groups ?? []).map((g) => [g.name, g]));
-    const sections = new Map<string, PortalApp[]>();
-    for (const app of filteredApps) {
-      const existing = sections.get(app.group) ?? [];
-      existing.push(app);
-      sections.set(app.group, existing);
-    }
-    return Array.from(sections.entries()).map(([name, items]) => ({
-      name,
-      title: groupMeta.get(name)?.title || name,
-      items
-    }));
-  });
-
-  const selectedApp = $derived(apps.find((a) => a.id === selectedAppId) ?? null);
-
-  function healthTone(state?: TargetHealth['state']): Tone | undefined {
-    if (state === 'up') return 'success';
-    if (state === 'degraded') return 'warning';
-    if (state === 'down') return 'danger';
-    return undefined;
-  }
-
-  function healthText(app: PortalApp): string {
-    if (!healthEnabled || app.probeDisabled) return 'disabled';
-    const h = healthMap[app.id];
-    if (!h || h.state === 'unknown') return 'pending';
-    if (h.latencyMs !== null) return `${h.state} · ${h.latencyMs} ms`;
-    return h.state;
-  }
-
-  function launchApp(app: PortalApp, forceNewTab = false): void {
-    recordLaunch(app.id);
-    if (forceNewTab || app.openInNewTab) {
-      window.open(app.launchUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.href = app.launchUrl;
+  // --- Icons: the pack guesses from name and address; a choice made here wins -----------------
+  const ICON_KEY = 'autoland:icons';
+  let iconChoice = $state<Record<string, string | null>>(readIcons());
+  function readIcons(): Record<string, string | null> {
+    try {
+      return JSON.parse(localStorage.getItem(ICON_KEY) ?? '{}') as Record<string, string | null>;
+    } catch {
+      return {};
     }
   }
+  function autoIcon(a: PortalApp): BrandIcon | null {
+    return matchBrandIcon({ name: a.name, url: a.launchUrl, slug: a.slug, tags: a.tags });
+  }
+  function iconFor(a: PortalApp): BrandIcon | null {
+    if (a.id in iconChoice) return brandIcon(iconChoice[a.id]) ?? autoIcon(a);
+    return a.iconName ? (brandIcon(a.iconName) ?? autoIcon(a)) : autoIcon(a);
+  }
+  let iconTarget = $state<PortalApp | null>(null);
+  let iconDraft = $state<string | null>(null);
+  function openIconPicker(a: PortalApp): void {
+    iconTarget = a;
+    iconDraft = iconChoice[a.id] ?? null;
+  }
+  function saveIcon(): void {
+    if (!iconTarget) return;
+    const next = { ...iconChoice };
+    if (iconDraft) next[iconTarget.id] = iconDraft;
+    else delete next[iconTarget.id];
+    iconChoice = next;
+    localStorage.setItem(ICON_KEY, JSON.stringify(next));
+    iconTarget = null;
+  }
 
-  type AppRow = PortalApp & Record<string, unknown>;
+  // --- Purposes: what each app is for, in plain words -----------------------------------------
+  const items = $derived(apps.map((a) => ({ a, p: purposeOf(a, autoIcon(a)?.slug) })));
+  const visible = $derived(items.filter((x) => !prefs.hidden.includes(x.a.id)));
+  const everyday = $derived(visible.filter((x) => x.p.kind !== 'admin'));
+  const adminItems = $derived(visible.filter((x) => x.p.kind === 'admin'));
 
-  const tableColumns: TableColumn<AppRow>[] = [
-    { key: 'name', label: 'Application', sortable: true, render: nameCell },
-    { key: 'group', label: 'Group', sortable: true, muted: true },
-    {
-      key: 'status',
-      label: 'Health',
-      sortable: true,
-      sortValue: (r) => healthMap[r.id]?.state ?? 'unknown',
-      render: statusCell
-    },
-    { key: 'launchUrl', label: 'Endpoint', mono: true, muted: true }
+  // --- Customize ------------------------------------------------------------------------------
+  let customizing = $state(false);
+  let pictureError = $state<string | null>(null);
+  const WALLPAPERS: { value: Wallpaper; label: string }[] = [
+    { value: 'meadow', label: 'Meadow' },
+    { value: 'lake', label: 'Lake' },
+    { value: 'forest', label: 'Forest' },
+    { value: 'dusk', label: 'Dusk' },
+    { value: 'none', label: 'None' }
   ];
-
-  const headerMeta = $derived.by<MetaItem[]>(() => {
-    const items: MetaItem[] = [
-      { value: apps.length, label: 'apps' },
-      { value: portal?.groups.length ?? 0, label: 'groups' }
-    ];
-    if (healthStats.probedCount > 0) {
-      items.push({
-        value: `${healthStats.healthyCount}/${healthStats.probedCount}`,
-        label: 'healthy',
-        tone: healthStats.healthyCount === healthStats.probedCount ? 'success' : 'warning'
-      });
+  async function pickPicture(e: Event): Promise<void> {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    pictureError = null;
+    try {
+      savePrefs({ customImage: await pictureToDataUrl(file), wallpaper: 'custom' });
+    } catch {
+      pictureError = 'That file could not be read as a picture.';
     }
-    return items;
+  }
+  function toggleHidden(id: string, show: boolean): void {
+    savePrefs({ hidden: show ? prefs.hidden.filter((h) => h !== id) : [...prefs.hidden, id] });
+  }
+  const hasBanner = $derived(prefs.wallpaper !== 'none' && (prefs.wallpaper !== 'custom' || Boolean(prefs.customImage)));
+  const shelves = $derived(KINDS.map((k) => ({ ...k, items: everyday.filter((x) => x.p.kind === k.kind) })).filter((k) => k.items.length));
+  const places = $derived(everyday.filter((x) => x.p.put));
+
+  // --- Search answers "what do you want to do?" -----------------------------------------------
+  let query = $state('');
+  let cursor = $state(0);
+  let searchEl = $state<HTMLInputElement | null>(null);
+  const results = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return items
+      .map((x) => ({ ...x, s: purposeScore(x.a, x.p, q) }))
+      .filter((x) => x.s >= 0)
+      .sort((x, y) => x.s - y.s || (x.p.kind === 'admin' ? 1 : 0) - (y.p.kind === 'admin' ? 1 : 0));
+  });
+  $effect(() => {
+    void query;
+    cursor = 0;
   });
 
-  function moveSelection(delta: number): void {
-    const list = filteredApps;
-    if (!list.length) return;
-    const idx = list.findIndex((a) => a.id === selectedAppId);
-    const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
-    selectedAppId = list[nextIdx]?.id ?? null;
+  function onSearchKey(e: KeyboardEvent): void {
+    const n = results.length;
+    if (e.key === 'ArrowDown' && n) {
+      e.preventDefault();
+      cursor = (cursor + 1) % n;
+    } else if (e.key === 'ArrowUp' && n) {
+      e.preventDefault();
+      cursor = (cursor - 1 + n) % n;
+    } else if (e.key === 'Enter' && results[cursor]) {
+      e.preventDefault();
+      launch(results[cursor]!.a, e.ctrlKey || e.metaKey);
+    } else if (e.key === 'Escape') {
+      query = '';
+    }
+  }
+
+  function launch(a: PortalApp, newTab = false): void {
+    recordLaunch(a.id);
+    if (newTab || a.openInNewTab) window.open(a.launchUrl, '_blank', 'noopener,noreferrer');
+    else window.location.href = a.launchUrl;
   }
 
   $effect(() => {
-    const unsubs = [
-      registerHotkey('j', () => moveSelection(1), {
-        label: 'Next application',
-        group: 'Navigation'
-      }),
-      registerHotkey('k', () => moveSelection(-1), {
-        label: 'Previous application',
-        group: 'Navigation'
-      }),
-      registerHotkey(
-        'enter',
-        () => {
-          if (selectedApp) launchApp(selectedApp);
-        },
-        {
-          label: 'Open selected app',
-          group: 'Actions',
-          when: () => Boolean(selectedApp)
-        }
-      ),
-      registerHotkey('r', () => void loadPortal(true), {
-        label: 'Refresh catalog',
-        group: 'Actions',
-        when: () => canRefresh
-      }),
-      registerHotkey('v', () => toggleDensity(), {
-        label: 'Toggle Table / Grid',
-        group: 'Actions'
-      }),
-      registerHotkey(
-        'esc',
-        () => {
-          selectedAppId = null;
-        },
-        {
-          when: () => Boolean(selectedAppId)
-        }
-      )
+    const offs = [
+      registerHotkey('/', () => searchEl?.focus(), { label: 'Search', group: 'Navigation' }),
+      registerHotkey('r', () => void loadPortal(true), { label: 'Refresh the app list', group: 'Actions', when: () => canRefresh })
     ];
-    return () => {
-      for (const off of unsubs) off();
-    };
+    return () => offs.forEach((off) => off());
   });
+
+  // --- How things are, said once -----------------------------------------------------------------
+  const broken = $derived(everyday.filter((x) => health[x.a.id]?.state === 'down'));
+  const slow = $derived(everyday.filter((x) => health[x.a.id]?.state === 'degraded'));
+  const adminDown = $derived(adminItems.filter((x) => health[x.a.id]?.state === 'down').length);
+  const statusLine = $derived.by(() => {
+    const names = (xs: typeof everyday) => xs.map((x) => `“${x.p.title}”`).join(' and ');
+    if (broken.length) return { tone: 'danger', text: `${names(broken)} ${broken.length === 1 ? 'is' : 'are'} not working right now. Everything else is fine.` };
+    if (slow.length) return { tone: 'warning', text: `${names(slow)} ${slow.length === 1 ? 'is' : 'are'} slow right now. Everything else is fine.` };
+    return { tone: 'success', text: 'Everything is working.' };
+  });
+  let showAdmin = $state(false);
+
+  function host(url: string): string {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  }
+
+  function menuFor(target: HTMLElement): MenuItem[] {
+    const a = byId.get(target.closest<HTMLElement>('[data-app]')?.dataset.app ?? '');
+    if (!a) return [];
+    return [
+      { heading: a.name },
+      { label: 'Open', onSelect: () => launch(a) },
+      { label: 'Open in new tab', onSelect: () => launch(a, true) },
+      { label: 'Copy link', hint: host(a.launchUrl), onSelect: () => void navigator.clipboard?.writeText(a.launchUrl).then(() => pushToast({ title: 'Link copied' })) },
+      { separator: true },
+      { label: isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites', onSelect: () => togglePin(a.id) },
+      { label: 'Change icon…', onSelect: () => openIconPicker(a) }
+    ];
+  }
+
+  const greeting = $derived.by(() => {
+    const h = new Date().getHours();
+    const part = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const name = session.user?.displayName?.split(' ')[0] ?? session.user?.username;
+    return name ? `${part}, ${name}` : part;
+  });
+  const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 </script>
 
-{#snippet nameCell(row: AppRow)}
-  <div style="display: flex; align-items: center; gap: 8px">
-    <span class="e-app-glyph">
-      {#if row.iconUrl && !brokenIcons[row.id]}
-        <img
-          src={`${row.iconUrl}?theme=${isDark ? 'dark' : 'light'}`}
-          alt={row.name}
-          loading="lazy"
-          onerror={() => {
-            brokenIcons = { ...brokenIcons, [row.id]: true };
-          }}
-        />
-      {:else}
-        <Icon name="external" />
-      {/if}
+{#snippet logo(a: PortalApp, px: number)}
+  {@const icon = iconFor(a)}
+  <span class="ln-icon" style:width="{px}px" style:height="{px}px" style:border-radius="{Math.round(px * 0.27)}px">
+    {#if a.iconUrl}<img class="ln-img" src={a.iconUrl} alt="" />{:else if icon}<BrandMark {icon} size={Math.round(px * 0.5)} />{:else}<span class="ln-letters" style:font-size="{Math.round(px * 0.34)}px">{a.name.slice(0, 2)}</span>{/if}
+  </span>
+{/snippet}
+
+{#snippet card(x: { a: PortalApp; p: Purpose }, active = false)}
+  {@const st = health[x.a.id]?.state}
+  <a class="ln-card" class:is-active={active} class:is-down={st === 'down'} data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>
+    {@render logo(x.a, 44)}
+    <span class="ln-card-body">
+      <strong>{x.p.title}</strong>
+      {#if x.p.what}<span class="ln-what">{x.p.what}</span>{/if}
+      <span class="ln-via">
+        {#if st === 'down'}<span class="ln-dot is-down"></span>Not working right now · {x.a.name}
+        {:else if st === 'degraded'}<span class="ln-dot"></span>Slow right now · {x.a.name}
+        {:else}Opens {x.a.name}{/if}
+      </span>
     </span>
-    <a
-      href={row.launchUrl}
-      target={row.openInNewTab ? '_blank' : undefined}
-      rel={row.openInNewTab ? 'noopener noreferrer' : undefined}
-      style="font-weight: 500; text-decoration: none"
-      onclick={(ev) => {
-        ev.stopPropagation();
-        recordLaunch(row.id);
-      }}
-    >
-      {row.name}
-    </a>
-    {#if row.badge}
-      <span class="u-muted" style="font-size: 13px">[{row.badge}]</span>
-    {/if}
-  </div>
+  </a>
 {/snippet}
 
-{#snippet statusCell(row: AppRow)}
-  {#if healthEnabled && !row.probeDisabled}
-    <Status tone={healthTone(healthMap[row.id]?.state)}>
-      {healthText(row)}
-    </Status>
-  {:else}
-    <span class="u-muted">—</span>
-  {/if}
-{/snippet}
+<ContextMenu itemsFor={menuFor}>
+  <div class="ln" class:is-compact={prefs.compact}>
+    <header class="ln-head" class:has-banner={hasBanner}>
+      {#if hasBanner}<div class="ln-banner" aria-hidden="true"><WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} /></div>{/if}
+      <button type="button" class="ln-custom" onclick={() => (customizing = true)}><Icon name="sliders" size={14} />Customize</button>
+      <p class="ln-date">{today}</p>
+      <h1>{greeting}</h1>
+      <label class="ln-search">
+        <Icon name="search" size={18} />
+        <input bind:this={searchEl} bind:value={query} type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
+        {#if query && results.length}<span class="ln-hint">↵ opens</span>{:else}<kbd class="u-kbd">/</kbd>{/if}
+      </label>
+      {#if portal && !query.trim() && prefs.showStatus}
+        <p class="ln-status is-{statusLine.tone}"><span class="ln-dot is-{statusLine.tone}"></span>{statusLine.text}</p>
+      {/if}
+    </header>
 
-<div style="display: flex; flex: 1; min-width: 0; min-height: 0">
-  <div class="u-main-col">
-    {#if loading || refreshing}
-      <LoadingBar />
-    {/if}
-
-    {#if loading}
-      <div class="u-main-body">
-        <Skeleton shape="text" lines={3} />
-        <Skeleton shape="block" height="180px" />
-      </div>
-    {:else if error && !settings}
-      <div class="u-main-body">
-        <ErrorState
-          title="Failed to load portal"
-          description={error}
-          backdrop="grain"
-          onretry={() => void loadPortal(false)}
-        />
-      </div>
-    {:else if settings}
-      <PageHeader
-        title={selectedGroup === 'All' ? settings.portal.title : selectedGroup}
-        description={settings.portal.subtitle}
-        meta={headerMeta}
-      >
-        {#snippet actions()}
-          <Button variant="ghost" size="sm" shortcut="v" onclick={toggleDensity}>
-            {density === 'compact' ? 'Grid' : 'Table'}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="refresh"
-            loading={refreshing}
-            disabled={!canRefresh}
-            onclick={() => void loadPortal(true)}
-          >
-            Refresh
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="search"
-            onclick={() => window.dispatchEvent(new Event('kronos:command'))}
-          >
-            Command
-          </Button>
+    {#if session.user && !canRead}
+      <Callout tone="warning" word="Access">You are signed in but may not see any apps yet. Ask an admin to add you to an Autoland group.</Callout>
+    {:else if error && !portal}
+      <ErrorState title="Could not load your apps" description={error} onretry={() => void loadPortal()} />
+    {:else if loading && !portal}
+      <ListSkeleton rows={3} />
+    {:else if query.trim()}
+      {#if results.length}
+        <div class="ln-cards" role="listbox" aria-label="Matches">
+          {#each results as x, i (x.a.id)}{@render card(x, i === cursor)}{/each}
+        </div>
+      {:else}
+        <EmptyState title={`Nothing here for “${query.trim()}”`} description="Try a plain word like “films”, “scan” or “music”." />
+      {/if}
+    {:else if !apps.length}
+      <EmptyState title="No apps yet" description="Apps you may open in Authentik show up here, and bookmarks your admin adds.">
+        {#snippet action()}
+          {#if canRefresh}<Button icon="refresh" loading={refreshing} onclick={() => void loadPortal(true)}>Check again</Button>{/if}
         {/snippet}
-      </PageHeader>
+      </EmptyState>
+    {:else}
+      {#if prefs.showQuick && (pinned.length || recent.length)}
+        <section class="ln-quick" aria-label="Favorites and recently opened">
+          {#each [...pinned, ...recent] as a (a.id)}
+            <a class="ln-chip" data-app={a.id} href={a.launchUrl} target={a.openInNewTab ? '_blank' : undefined} rel={a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(a.id)}>
+              {@render logo(a, 22)}{a.name}{#if isPinned(a.id)}<Icon name="star" size={12} />{/if}
+            </a>
+          {/each}
+        </section>
+      {/if}
 
-      <div class="u-main-body">
-        {#if session.user && !canRead}
-          <Callout tone="warning" word="No permissions">
-            Your account does not currently have the <span class="u-mono">apps.read</span> permission.
-            {#if autolandGroups.length > 0}
-              Your Authentik groups (<span class="u-mono">{autolandGroups.join(', ')}</span>) were discovered and can be granted access in <span class="u-mono">Access & permissions</span>.
-            {:else}
-              Ask an administrator to add you to <span class="u-mono">grp-autoland-access</span> or another <span class="u-mono">grp-autoland-*</span> group in Authentik.
-            {/if}
-          </Callout>
-        {/if}
+      {#if prefs.showWhere && places.length > 1}
+        <section class="ln-where" aria-labelledby="ln-where">
+          <h2 id="ln-where">Where does it go?</h2>
+          <p class="ln-sub">Not sure where to keep something? Each kind of thing has one place.</p>
+          <ul>
+            {#each places as x (x.a.id)}
+              <li>
+                <span class="ln-put">{x.p.put}</span>
+                <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
+                <a data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 24)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
 
-        {#if settings.widgets.greetingEnabled}
-          <GreetingBar
-            username={session.name}
-            clockFormat={settings.widgets.clockFormat}
-            showStatsSummary={settings.widgets.showStatsSummary}
-            appCount={apps.length}
-            healthyCount={healthStats.healthyCount}
-            probedCount={healthStats.probedCount}
-          />
-        {/if}
+      {#each shelves as s (s.kind)}
+        <section class="ln-shelf" aria-labelledby="ln-s-{s.kind}">
+          <h2 id="ln-s-{s.kind}">{s.title}</h2>
+          <div class="ln-cards">
+            {#each s.items as x (x.a.id)}{@render card(x)}{/each}
+          </div>
+          {#if s.kind === 'together' && settings?.widgets.keto.enabled}<div class="ln-keto"><KetoWidget meta={settings.widgets.keto} /></div>{/if}
+        </section>
+      {/each}
 
-        {#if error}
-          <Callout tone="danger" word="Error">
-            {error}
-            {#snippet action()}
-              <Button size="sm" variant="ghost" onclick={() => void loadPortal(true)}>Retry</Button>
-            {/snippet}
-          </Callout>
-        {/if}
-
-        {#if settings.widgets.keto.enabled}
-          <KetoWidget meta={settings.widgets.keto} />
-        {/if}
-
-        {#if recentApps.length > 0 && selectedGroup === 'All' && !filterQuery.trim()}
-          <section>
-            <h2 class="e-group-title">Recently launched</h2>
-            <div class="e-inline-list">
-              {#each recentApps as app (`recent-${app.id}`)}
-                <a
-                  href={app.launchUrl}
-                  target={app.openInNewTab ? '_blank' : undefined}
-                  rel={app.openInNewTab ? 'noopener noreferrer' : undefined}
-                  class="e-chip-link"
-                  onclick={() => recordLaunch(app.id)}
-                >
-                  <span>{app.name}</span>
-                  <Icon name="external" />
+      {#if prefs.showAdmin && adminItems.length}
+        <section class="ln-admin">
+          <button type="button" class="ln-admin-toggle" aria-expanded={showAdmin} onclick={() => (showAdmin = !showAdmin)}>
+            <Icon name={showAdmin ? 'chevron-down' : 'chevron-right'} size={14} />
+            For the admin
+            <span>{adminItems.length} technical services{adminDown ? ` · ${adminDown} down` : ''}. You can ignore these.</span>
+          </button>
+          {#if showAdmin}
+            <div class="ln-tech">
+              {#each adminItems as x (x.a.id)}
+                {@const h = health[x.a.id]}
+                <a class="ln-tech-row" data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>
+                  {@render logo(x.a, 28)}
+                  <span class="ln-tech-name"><strong>{x.a.name}</strong><span>{x.a.description ?? ''}</span></span>
+                  <code>{host(x.a.launchUrl)}</code>
+                  <span class="ln-tech-h"><span class="ln-dot is-{h?.state ?? 'unknown'}"></span>{h?.state === 'down' ? (h.message ?? 'down') : h?.latencyMs != null ? `${h.latencyMs} ms` : 'not checked'}</span>
                 </a>
               {/each}
             </div>
-          </section>
-        {/if}
+          {/if}
+        </section>
+      {/if}
 
-        <div class="u-toolbar">
-          <Input
-            bind:value={filterQuery}
-            icon="search"
-            placeholder="Filter applications"
-            hotkey="/"
-          />
-          <span class="u-spacer"></span>
-          <span class="u-muted u-num" style="font-size: 13px">
-            {filteredApps.length} shown
-          </span>
-        </div>
-
-        {#if filteredApps.length === 0}
-          <EmptyState
-            title="No applications"
-            description="No applications match the active filter or your Authentik permissions."
-            backdrop="contours"
-          >
-            {#snippet action()}
-              {#if filterQuery || selectedGroup !== 'All'}
-                <Button
-                  size="sm"
-                  onclick={() => {
-                    filterQuery = '';
-                    setSelectedGroup('All');
-                  }}
-                >
-                  Reset filter
-                </Button>
-              {/if}
-            {/snippet}
-          </EmptyState>
-        {:else if density === 'compact'}
-          <Table
-            columns={tableColumns}
-            rows={filteredApps as AppRow[]}
-            selected={selectedAppId}
-            dense={true}
-            onrowclick={(row) => {
-              selectedAppId = row.id;
-            }}
-          >
-            {#snippet rowActions(row)}
-              <div style="display: inline-flex; gap: 4px">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={isPinned(row.id) ? 'check' : 'plus'}
-                  tooltip={isPinned(row.id) ? 'Unpin' : 'Pin'}
-                  onclick={() => togglePin(row.id)}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="external"
-                  tooltip="Open"
-                  onclick={() => launchApp(row, true)}
-                />
-              </div>
-            {/snippet}
-          </Table>
-        {:else}
-          <div style="display: flex; flex-direction: column; gap: var(--space-6)">
-            {#if pinnedApps.length > 0 && selectedGroup === 'All' && !filterQuery.trim()}
-              <section>
-                <h2 class="e-group-title">Pinned</h2>
-                <div class="e-app-grid">
-                  {#each pinnedApps as app (`pin-${app.id}`)}
-                    <AppCard
-                      {app}
-                      health={healthMap[app.id]}
-                      {healthEnabled}
-                      pinned={true}
-                      selected={selectedAppId === app.id}
-                      onselect={(a) => {
-                        selectedAppId = a.id;
-                      }}
-                      ontogglepin={togglePin}
-                      onlaunch={recordLaunch}
-                    />
-                  {/each}
-                </div>
-              </section>
-            {/if}
-
-            {#each groupedSections as section (section.name)}
-              <section>
-                <h2 class="e-group-title">{section.title}</h2>
-                <div class="e-app-grid">
-                  {#each section.items as app (app.id)}
-                    <AppCard
-                      {app}
-                      health={healthMap[app.id]}
-                      {healthEnabled}
-                      pinned={isPinned(app.id)}
-                      selected={selectedAppId === app.id}
-                      onselect={(a) => {
-                        selectedAppId = a.id;
-                      }}
-                      ontogglepin={togglePin}
-                      onlaunch={recordLaunch}
-                    />
-                  {/each}
-                </div>
-              </section>
-            {/each}
-          </div>
-        {/if}
-      </div>
+      <footer class="ln-foot">Right-click anything to keep it at the top, open it in a new tab or change its icon. <button type="button" onclick={() => (customizing = true)}>Customize this page</button></footer>
     {/if}
   </div>
+</ContextMenu>
 
-  {#if selectedApp}
-    <Inspector title={selectedApp.name} subtitle={selectedApp.group}>
-      {#snippet status()}
-        {#if healthEnabled && !selectedApp.probeDisabled}
-          <Status tone={healthTone(healthMap[selectedApp.id]?.state)}>
-            {healthText(selectedApp)}
-          </Status>
-        {/if}
-      {/snippet}
-
-      {#snippet actions()}
-        <Button variant="primary" size="sm" icon="external" onclick={() => launchApp(selectedApp, true)}>
-          Launch
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={isPinned(selectedApp.id) ? 'check' : 'plus'}
-          onclick={() => togglePin(selectedApp.id)}
-        >
-          {isPinned(selectedApp.id) ? 'Unpin' : 'Pin'}
-        </Button>
-        <Button variant="ghost" size="sm" icon="x" onclick={() => (selectedAppId = null)} />
-      {/snippet}
-
-      <div class="u-inspector-sec">
-        <dl class="u-kv">
-          <dt>Slug</dt>
-          <dd class="is-mono">{selectedApp.slug}</dd>
-          <dt>Source</dt>
-          <dd>{selectedApp.source}</dd>
-          <dt>URL</dt>
-          <dd><CopyValue value={selectedApp.launchUrl} mono /></dd>
-          {#if selectedApp.publisher}
-            <dt>Publisher</dt>
-            <dd>{selectedApp.publisher}</dd>
-          {/if}
-          {#if selectedApp.tags.length}
-            <dt>Tags</dt>
-            <dd class="is-mono">{selectedApp.tags.join(', ')}</dd>
-          {/if}
-          {#if healthMap[selectedApp.id]?.httpStatus}
-            <dt>HTTP status</dt>
-            <dd class="is-mono">{healthMap[selectedApp.id]?.httpStatus}</dd>
-          {/if}
-          {#if healthMap[selectedApp.id]?.message}
-            <dt>Probe note</dt>
-            <dd>{healthMap[selectedApp.id]?.message}</dd>
-          {/if}
-        </dl>
+<Drawer title="Customize" description="Only you see these choices; they stay in this browser." open={customizing} width="420px" onclose={() => (customizing = false)}>
+  <div class="cz">
+    <section>
+      <h3>Picture</h3>
+      <div class="cz-walls">
+        {#each WALLPAPERS as w (w.value)}
+          <button type="button" class="cz-wall" class:is-on={prefs.wallpaper === w.value} aria-pressed={prefs.wallpaper === w.value} onclick={() => savePrefs({ wallpaper: w.value })}>
+            <span class="cz-thumb">{#if w.value !== 'none'}<WallpaperArt kind={w.value} />{/if}</span>
+            <span>{w.label}</span>
+          </button>
+        {/each}
+        <label class="cz-wall" class:is-on={prefs.wallpaper === 'custom'}>
+          <span class="cz-thumb">{#if prefs.customImage}<WallpaperArt kind="custom" image={prefs.customImage} />{:else}<Icon name="upload" size={18} />{/if}</span>
+          <span>{prefs.customImage ? 'Your picture' : 'Upload…'}</span>
+          <input type="file" accept="image/*" class="cz-file" onchange={(e) => void pickPicture(e)} />
+        </label>
       </div>
+      {#if prefs.customImage && prefs.wallpaper === 'custom'}<button type="button" class="cz-link" onclick={() => savePrefs({ customImage: null, wallpaper: 'meadow' })}>Remove your picture</button>{/if}
+      {#if pictureError}<p class="cz-err">{pictureError}</p>{/if}
+    </section>
 
-      {#if selectedApp.description}
-        <div class="u-inspector-sec">
-          <div class="u-inspector-sec-title">Description</div>
-          <p style="margin: 0; font-size: 13px; color: var(--ink-muted)">
-            {selectedApp.description}
-          </p>
+    <section>
+      <h3>Cards</h3>
+      <Segmented items={[{ value: 'comfortable', label: 'With descriptions' }, { value: 'compact', label: 'Compact' }]} value={prefs.compact ? 'compact' : 'comfortable'} onchange={(v) => savePrefs({ compact: v === 'compact' })} />
+    </section>
+
+    <section class="cz-switches">
+      <h3>Show</h3>
+      <Switch label="How everything is doing" checked={prefs.showStatus} onchange={(v) => savePrefs({ showStatus: v })} />
+      <Switch label="Favorites and recently opened" checked={prefs.showQuick} onchange={(v) => savePrefs({ showQuick: v })} />
+      <Switch label="“Where does it go?”" checked={prefs.showWhere} onchange={(v) => savePrefs({ showWhere: v })} />
+      <Switch label="For the admin" checked={prefs.showAdmin} onchange={(v) => savePrefs({ showAdmin: v })} />
+    </section>
+
+    <section class="cz-switches">
+      <h3>Apps</h3>
+      <p class="cz-note">Hide what you never use. It stays reachable through the search.</p>
+      {#each items as x (x.a.id)}
+        <div class="cz-app">
+          {@render logo(x.a, 24)}
+          <span><strong>{x.a.name}</strong><em>{x.p.title}</em></span>
+          <Switch label={`Show ${x.a.name}`} hideLabel checked={!prefs.hidden.includes(x.a.id)} onchange={(v) => toggleHidden(x.a.id, v)} />
         </div>
-      {/if}
-    </Inspector>
+      {/each}
+    </section>
+  </div>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={resetPrefs}>Reset</Button>
+    <Button variant="primary" onclick={() => (customizing = false)}>Done</Button>
+  {/snippet}
+</Drawer>
+
+<Dialog open={Boolean(iconTarget)} title={`Icon for ${iconTarget?.name ?? ''}`} description="Only you see this choice." maxWidth="620px" onclose={() => (iconTarget = null)}>
+  {#if iconTarget}
+    <BrandIconPicker bind:value={iconDraft} automatic={autoIcon(iconTarget)} label="Logo" />
   {/if}
-</div>
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (iconTarget = null)}>Cancel</Button>
+    <Button variant="primary" onclick={saveIcon}>Use this icon</Button>
+  {/snippet}
+</Dialog>
+
+<style>
+  .ln { display: flex; flex-direction: column; gap: 44px; max-width: 1080px; margin: 0 auto; padding: 24px 32px 56px; }
+  .ln-head { position: relative; display: flex; flex-direction: column; align-items: center; padding: 44px 24px 36px; border-radius: 20px; text-align: center; isolation: isolate; }
+  .ln-head.has-banner { padding: 64px 24px 40px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); }
+  .ln-banner { position: absolute; inset: 0; z-index: -2; }
+  .ln-head.has-banner::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.38)); }
+  .ln-head.has-banner .ln-date, .ln-head.has-banner h1, .ln-head.has-banner .ln-status { color: white; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
+  .ln-head.has-banner .ln-search { background: color-mix(in srgb, var(--bg-000) 92%, transparent); backdrop-filter: blur(12px); box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45); }
+  .ln-custom { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--bg-100); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; }
+  .ln-head.has-banner .ln-custom { background: rgb(0 0 0 / 0.3); color: white; backdrop-filter: blur(8px); }
+  .ln-custom:hover { color: var(--ink); }
+  .ln-head.has-banner .ln-custom:hover { background: rgb(0 0 0 / 0.45); color: white; }
+  .ln-custom:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ln-date { margin: 0; color: var(--ink-muted); font-size: 14px; }
+  .ln-head h1 { margin: 4px 0 24px; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+  .ln-search { display: flex; align-items: center; gap: 12px; width: min(620px, 100%); height: 52px; padding: 0 14px 0 18px; border-radius: 26px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-muted); transition: box-shadow 120ms ease; }
+  .ln-search:focus-within { background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--control-border-active), 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+  .ln-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; }
+  .ln-search input:focus { outline: none; }
+  .ln-search input::-webkit-search-cancel-button { display: none; }
+  .ln-hint { font-size: 12px; white-space: nowrap; }
+  .ln-status { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 14px; color: var(--ink-muted); }
+  .ln-status.is-danger { color: var(--ink); }
+
+  .ln-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+  .ln-dot.is-success, .ln-dot.is-up { background: var(--success); }
+  .ln-dot.is-danger, .ln-dot.is-down { background: var(--danger); }
+  .ln-dot.is-unknown, .ln-dot.is-disabled { background: var(--ink-subtle); }
+
+  .ln-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: -24px; }
+  .ln-chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 17px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font-size: 13px; text-decoration: none; }
+  .ln-chip :global(.icon) { color: var(--warning); }
+  .ln-chip:hover { box-shadow: inset 0 0 0 1px var(--ink-subtle); }
+
+  h2 { margin: 0; font-size: 17px; font-weight: 600; }
+  .ln-sub { margin: 4px 0 14px; font-size: 14px; color: var(--ink-muted); }
+  .ln-shelf h2 { margin-bottom: 14px; }
+
+  .ln-where ul { list-style: none; margin: 0; padding: 4px 0; border-radius: var(--radius-lg); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .ln-where li { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 16px; }
+  .ln-where li + li { border-top: 1px solid var(--line); }
+  .ln-put { font-size: 15px; }
+  .ln-arrow { color: var(--ink-subtle); display: grid; place-items: center; }
+  .ln-where a { display: inline-flex; align-items: center; gap: 10px; justify-self: start; padding: 4px 10px 4px 4px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500; }
+  .ln-where a:hover { background: var(--bg-000); }
+  .ln-where a em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--ink-subtle); }
+
+  .ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .ln-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; transition: box-shadow 120ms ease, background-color 120ms ease; }
+  .ln-card:hover, .ln-card.is-active { background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--ink-subtle); }
+  .ln-card:focus-visible, .ln-chip:focus-visible, .ln-where a:focus-visible, .ln-tech-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ln-card.is-down { opacity: 0.75; }
+  .ln-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .ln-card-body strong { font-size: 16px; font-weight: 600; }
+  .ln-what { font-size: 14px; color: var(--ink-muted); line-height: 1.4; }
+  .ln-via { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--ink-subtle); }
+  .ln-keto { margin-top: 28px; }
+
+  .ln-icon { display: grid; place-items: center; flex: none; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
+  .ln-img { width: 100%; height: 100%; object-fit: cover; }
+  .ln-letters { font-weight: 600; color: var(--ink-muted); }
+
+  .ln-admin { border-top: 1px solid var(--line); padding-top: 20px; }
+  .ln-admin-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+  .ln-admin-toggle span { font-weight: 400; font-size: 13px; color: var(--ink-subtle); }
+  .ln-admin-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .ln-tech { display: flex; flex-direction: column; margin-top: 12px; }
+  .ln-tech-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 120px; align-items: center; gap: 14px; padding: 8px 10px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; }
+  .ln-tech-row:hover { background: var(--bg-100); }
+  .ln-tech-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .ln-tech-name strong { font-size: 14px; font-weight: 500; }
+  .ln-tech-name span { font-size: 13px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ln-tech-row code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-subtle); }
+  .ln-tech-h { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .ln-foot { padding-top: 16px; font-size: 12px; color: var(--ink-subtle); text-align: center; }
+  .ln-foot button, .cz-link { padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+
+  .ln.is-compact .ln-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .ln.is-compact .ln-card { align-items: center; padding: 10px 12px; }
+  .ln.is-compact .ln-what { display: none; }
+  .ln.is-compact .ln-via { margin-top: 0; }
+
+  .cz { display: flex; flex-direction: column; gap: 28px; }
+  .cz h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+  .cz-walls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .cz-wall { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .cz-thumb { display: grid; place-items: center; height: 64px; border-radius: 10px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-muted); overflow: hidden; }
+  .cz-wall.is-on .cz-thumb { box-shadow: 0 0 0 2px var(--ink); }
+  .cz-wall:focus-visible .cz-thumb, .cz-wall:focus-within .cz-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .cz-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .cz-link { margin-top: 10px; }
+  .cz-err { margin: 8px 0 0; font-size: 12px; color: var(--danger); }
+  .cz-switches { display: flex; flex-direction: column; gap: 10px; }
+  .cz-note { margin: -6px 0 4px; font-size: 12px; color: var(--ink-muted); }
+  .cz-app { display: flex; align-items: center; gap: 10px; }
+  .cz-app > span:nth-child(2) { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .cz-app strong { font-size: 13px; font-weight: 500; }
+  .cz-app em { font-style: normal; font-size: 12px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  @media (max-width: 760px) {
+    .ln { padding: 28px 16px 40px; gap: 32px; }
+    .ln-where li { grid-template-columns: 1fr; gap: 4px; }
+    .ln-arrow { display: none; }
+    .ln-tech-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
+    .ln-tech-row code { display: none; }
+  }
+</style>

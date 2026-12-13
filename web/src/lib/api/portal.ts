@@ -1,3 +1,4 @@
+import { isMockData } from "@aelytud/kronos-ui";
 import { api } from "./client.js";
 import type {
   KetoWidgetResponse,
@@ -18,7 +19,8 @@ export const portalApi = {
     onSnapshot: (snapshot: Record<string, TargetHealth>) => void;
     onUpdate: (update: TargetHealth) => void;
   }): () => void {
-    if (typeof window === "undefined") return () => {};
+    // TEMPORARY: mock data has no event stream; the snapshot from /portal is enough.
+    if (typeof window === "undefined" || isMockData()) return () => {};
 
     let closed = false;
     let es: EventSource | null = null;
