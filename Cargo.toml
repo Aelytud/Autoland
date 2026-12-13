@@ -25,11 +25,11 @@ autoland-server = { path = "crates/autoland-server" }
 
 # Kronos platform. Released apps use the git tag; for unreleased KronosUI changes switch to
 # `path = "../KronosUI/crates/<crate>"` temporarily (see KronosUI/docs/platform/delivery.md).
-kronos-telemetry = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.0" }
-kronos-config = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.0", features = ["reload"] }
-kronos-http = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.0" }
-kronos-auth = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.0" }
-kronos-rbac = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.0" }
+kronos-telemetry = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
+kronos-config = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1", features = ["reload"] }
+kronos-http = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
+kronos-auth = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
+kronos-rbac = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
 
 # Async & web
 tokio = { version = "1.54", features = ["full"] }

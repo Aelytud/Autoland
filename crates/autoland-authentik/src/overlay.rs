@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use autoland_core::Config;
 use kronos_auth::Principal;
+use tracing::warn;
+use url::Url;
 
+use crate::client::percent_encode_path_segment;
 use crate::types::{AppSource, AuthentikApplication, MergedCatalog, PortalApp, PortalGroup};
 
 const DEFAULT_GROUP: &str = "Applications";
@@ -25,6 +28,7 @@ pub fn merge_portal_catalog(
 
     let mut apps = Vec::new();
     let mut icon_sources = BTreeMap::new();
+    let mut seen_slugs = HashSet::new();
 
     for ak in authentik_apps {
         if hidden.contains(ak.slug.as_str()) {
@@ -33,9 +37,7 @@ pub fn merge_portal_catalog(
         let Some(launch_url) = ak
             .launch_url
             .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string)
+            .and_then(|raw| resolve_launch_url(raw, cfg))
         else {
             continue;
         };
@@ -74,7 +76,8 @@ pub fn merge_portal_catalog(
 
         let open_in_new_tab = ov
             .and_then(|o| o.open_in_new_tab)
-            .unwrap_or(ak.open_in_new_tab || cfg.portal.open_links_in_new_tab_default);
+            .or(ak.open_in_new_tab)
+            .unwrap_or(cfg.portal.open_links_in_new_tab_default);
 
         let sort_order = ov.and_then(|o| o.sort_order).unwrap_or(DEFAULT_SORT_ORDER);
         let tags = ov.map_or_default(|o| o.tags.clone());
@@ -83,9 +86,16 @@ pub fn merge_portal_catalog(
         let probe_url = ov
             .and_then(|o| o.probe_url.clone())
             .filter(|s| !s.trim().is_empty())
-            .or_else(|| Some(launch_url.clone()));
+            .or_else(|| {
+                if ak.has_user_placeholder {
+                    None
+                } else {
+                    Some(launch_url.clone())
+                }
+            });
         let probe_expected_status = ov.and_then(|o| o.probe_expected_status.clone());
 
+        seen_slugs.insert(ak.slug.clone());
         apps.push(PortalApp {
             id: ak.slug.clone(),
             slug: ak.slug,
@@ -104,6 +114,7 @@ pub fn merge_portal_catalog(
             probe_disabled,
             probe_url,
             probe_expected_status,
+            has_user_placeholder: ak.has_user_placeholder,
         });
     }
 
@@ -116,6 +127,13 @@ pub fn merge_portal_catalog(
                 .iter()
                 .any(|g| user_groups.contains(g.as_str()))
         {
+            continue;
+        }
+        if seen_slugs.contains(&bm.id) {
+            warn!(
+                id = %bm.id,
+                "bookmark id collides with Authentik application slug; skipping bookmark"
+            );
             continue;
         }
 
@@ -152,6 +170,7 @@ pub fn merge_portal_catalog(
             probe_disabled: bm.probe_disabled,
             probe_url,
             probe_expected_status: bm.probe_expected_status.clone(),
+            has_user_placeholder: false,
         });
     }
 
@@ -209,6 +228,28 @@ pub fn merge_portal_catalog(
     }
 }
 
+fn resolve_launch_url(raw: &str, cfg: &Config) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("//") {
+        return None;
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return Some(trimmed.to_string());
+    }
+    if !trimmed.starts_with('/') {
+        return None;
+    }
+    let base_raw = if !cfg.authentik.public_url.trim().is_empty() {
+        cfg.authentik.public_url.trim()
+    } else if !cfg.authentik.internal_url.trim().is_empty() {
+        cfg.authentik.internal_url.trim()
+    } else {
+        return None;
+    };
+    let base = Url::parse(base_raw).ok()?;
+    base.join(trimmed).ok().map(|u| u.to_string())
+}
+
 fn non_empty_string(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -230,7 +271,16 @@ fn resolve_icon_fields(
     if trimmed.starts_with("i-") {
         return (None, Some(trimmed.to_string()));
     }
+    if trimmed.starts_with("fa://") {
+        return (None, None);
+    }
+    if !(trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || (trimmed.starts_with('/') && !trimmed.starts_with("//")))
+    {
+        return (None, None);
+    }
     icon_sources.insert(slug.to_string(), trimmed.to_string());
-    let encoded_slug: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
+    let encoded_slug = percent_encode_path_segment(slug);
     (Some(format!("/api/v1/icons/{encoded_slug}")), None)
 }

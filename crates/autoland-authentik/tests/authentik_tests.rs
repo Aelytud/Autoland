@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use autoland_authentik::{
     AppSource, AuthentikClient, AuthentikError, IconProxy, merge_portal_catalog,
 };
-use autoland_core::{AppOverride, BookmarkConfig, Config, OverridesConfig};
+use autoland_core::{AppOverride, BookmarkConfig, Config, ConfigStore, OverridesConfig};
 use axum::extract::{Path, Query};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
@@ -283,7 +283,7 @@ async fn icon_proxy_validates_origin_size_theme_and_svg_flag() {
     let mut cfg = Config::default();
     cfg.authentik.internal_url = base_url;
 
-    let proxy = IconProxy::new(5000).unwrap();
+    let proxy = IconProxy::new(5000, ConfigStore::fixed(cfg.clone())).unwrap();
 
     // Resolves theme placeholder + flags SVG for CSP sandboxing
     let svg = proxy
@@ -311,4 +311,131 @@ async fn icon_proxy_validates_origin_size_theme_and_svg_flag() {
     ));
 
     handle.abort();
+}
+
+#[tokio::test]
+async fn oidc_without_token_is_unauthorized_not_trusted_proxy_and_403_is_forbidden() {
+    let secret_body = "SENSITIVE_INTERNAL_TRACE";
+    let ak_403 = Router::new().route(
+        "/api/v3/core/applications/",
+        get(move || async move { (StatusCode::FORBIDDEN, secret_body) }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, ak_403).await;
+    });
+
+    let mut cfg = Config::default();
+    cfg.authentik.internal_url = format!("http://{addr}");
+    cfg.authentik.api_token = Some("ro-service-token".to_string());
+
+    let client = AuthentikClient::new(5000).unwrap();
+    let oidc_user = principal("u-1", "bob", "users", AuthMethod::Oidc);
+
+    // OIDC user without access token must fail with MissingCredentials, not fall through to trusted proxy
+    let err = client
+        .fetch_user_applications(&oidc_user, None, &cfg, false)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AuthentikError::MissingCredentials(_)));
+
+    // Authentik 403 returns Forbidden without leaking raw upstream body
+    let err = client
+        .fetch_user_applications(&oidc_user, Some("bad-scope-token"), &cfg, false)
+        .await
+        .unwrap_err();
+    match err {
+        AuthentikError::Forbidden(msg) => assert!(!msg.contains(secret_body)),
+        other => panic!("expected Forbidden, got {other:?}"),
+    }
+
+    handle.abort();
+}
+
+#[tokio::test]
+async fn catalog_overlay_resolves_relative_urls_flags_percent_encoding_and_collisions() {
+    let ak_json = json!([
+        {
+            "pk": "1",
+            "name": "Internal App",
+            "slug": "my app",
+            "group": "Core",
+            "launch_url": "/application/o/my-app/launch/",
+            "open_in_new_tab": false,
+            "meta_icon": "fa://fas fa-server",
+            "meta_description": "",
+            "meta_publisher": ""
+        },
+        {
+            "pk": "2",
+            "name": "Templated",
+            "slug": "templated",
+            "group": "Core",
+            "launch_url": "https://app.example.com?user=%(username)s",
+            "open_in_new_tab": null,
+            "meta_icon": "https://auth.example.com/media/icons/templated.svg",
+            "meta_description": "",
+            "meta_publisher": ""
+        }
+    ]);
+    let mut apps: Vec<autoland_authentik::AuthentikApplication> =
+        serde_json::from_value(ak_json).unwrap();
+    apps[1].has_user_placeholder = true;
+
+    let mut cfg = Config::default();
+    cfg.authentik.public_url = "https://auth.example.com".to_string();
+    cfg.authentik.internal_url = "http://authentik.svc:9000".to_string();
+    cfg.portal.open_links_in_new_tab_default = true;
+    cfg.bookmarks = vec![
+        BookmarkConfig {
+            id: "templated".to_string(),
+            name: "Colliding Bookmark".to_string(),
+            url: "https://colliding.example.com".to_string(),
+            ..BookmarkConfig::default()
+        },
+        BookmarkConfig {
+            id: "bm-1".to_string(),
+            name: "Clean Bookmark".to_string(),
+            url: "https://bm.example.com".to_string(),
+            ..BookmarkConfig::default()
+        },
+    ];
+
+    let user = principal("u-1", "bob", "users", AuthMethod::Oidc);
+    let merged = merge_portal_catalog(apps, &user, &cfg);
+
+    // Colliding bookmark omitted; remaining 3 entries kept
+    assert_eq!(merged.apps.len(), 3);
+    let my_app = merged.apps.iter().find(|a| a.slug == "my app").unwrap();
+    assert_eq!(
+        my_app.launch_url,
+        "https://auth.example.com/application/o/my-app/launch/"
+    );
+    // Explicit false overrides portal default true
+    assert!(!my_app.open_in_new_tab);
+    // fa:// specifier skipped cleanly
+    assert!(my_app.icon_url.is_none());
+    assert!(my_app.icon_name.is_none());
+    assert!(!merged.icon_sources.contains_key("my app"));
+    // Percent encoding uses %20 instead of +
+    assert!(
+        autoland_authentik::resolve_icon_url(
+            "https://auth.example.com/media/icons/templated.svg",
+            "dark",
+            &cfg
+        )
+        .unwrap()
+        .as_str()
+        .starts_with("http://authentik.svc:9000/media/icons/templated.svg")
+    );
+
+    let templated = merged.apps.iter().find(|a| a.slug == "templated").unwrap();
+    // Placeholder URL omitted from shared probe targets
+    assert!(templated.probe_url.is_none());
+    assert!(templated.open_in_new_tab);
+    assert_eq!(
+        merged.apps.iter().find(|a| a.id == "my app").unwrap().name,
+        "Internal App"
+    );
 }

@@ -58,6 +58,15 @@ server:
   extraVolumes: []
   extraVolumeMounts: []
 
+# Native ReadWriteOnce persistence for persisted RBAC mappings (when config.rbac_store_path is set).
+persistence:
+  enabled: false
+  existingClaim: ""
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  mountPath: /var/lib/autoland
+
 web:
   replicas: 2
   resources:
@@ -98,8 +107,11 @@ networkPolicy:
     - ports:
         - { protocol: TCP, port: 80 }
         - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 2283 }
+        - { protocol: TCP, port: 3000 }
         - { protocol: TCP, port: 8080 }
         - { protocol: TCP, port: 9000 }
+        - { protocol: TCP, port: 9090 }
       to:
         - ipBlock:
             cidr: 0.0.0.0/0

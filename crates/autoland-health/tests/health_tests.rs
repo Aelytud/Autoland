@@ -164,5 +164,36 @@ async fn prober_handles_forward_auth_degraded_disabled_and_ssrf_blocking() {
     assert_eq!(snap["app-disabled"].state, HealthState::Disabled);
     assert_eq!(snap["dyn-app"].state, HealthState::Up);
 
+    // 3. Sanitized error messages hide raw probe URLs / loopback IPs; disabled toggle updates snapshot immediately
+    let down_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_addr = down_listener.local_addr().unwrap();
+    drop(down_listener);
+
+    let mut sanitize_cfg = Config::default();
+    sanitize_cfg.health.ssrf.block_loopback = false;
+    sanitize_cfg.bookmarks = vec![BookmarkConfig {
+        id: "closed-port".to_string(),
+        name: "Closed".to_string(),
+        url: format!("http://{closed_addr}/secret-health-path"),
+        ..BookmarkConfig::default()
+    }];
+    let sanitize_store = ConfigStore::fixed(sanitize_cfg.clone());
+    let sanitize_registry = HealthRegistry::new();
+    sanitize_registry.probe_once(&sanitize_store).await;
+    let closed_snap =
+        sanitize_registry.snapshot_for_ids(&HashSet::from(["closed-port".to_string()]));
+    assert_eq!(closed_snap["closed-port"].state, HealthState::Down);
+    let msg = closed_snap["closed-port"].message.as_deref().unwrap_or("");
+    assert!(!msg.contains(&closed_addr.to_string()));
+    assert!(!msg.contains("secret-health-path"));
+
+    // Toggling probe_disabled immediately flips status snapshot to Disabled without needing a probe cycle
+    let mut disabled_cfg = sanitize_cfg;
+    disabled_cfg.bookmarks[0].probe_disabled = true;
+    sanitize_registry.sync_static_targets(&disabled_cfg);
+    let toggled_snap =
+        sanitize_registry.snapshot_for_ids(&HashSet::from(["closed-port".to_string()]));
+    assert_eq!(toggled_snap["closed-port"].state, HealthState::Disabled);
+
     server_handle.abort();
 }

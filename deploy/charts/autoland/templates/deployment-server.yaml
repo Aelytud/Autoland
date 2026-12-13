@@ -79,6 +79,10 @@ spec:
             - name: config
               mountPath: /etc/{{ .Chart.Name }}
               readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
             {{- with .Values.server.extraVolumeMounts }}
             {{- tpl (toYaml .) $ | nindent 12 }}
             {{- end }}
@@ -86,6 +90,11 @@ spec:
         - name: config
           configMap:
             name: {{ include "app.fullname" . }}-config
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "app.fullname" .)) .Values.persistence.existingClaim }}
+        {{- end }}
         {{- with .Values.server.extraVolumes }}
         {{- tpl (toYaml .) $ | nindent 8 }}
         {{- end }}

@@ -15,6 +15,7 @@ auth:
     enabled: true
     issuer_url: "https://auth.example.com/application/o/autoland/"
     client_id: autoland
+    scopes: [openid, profile, email, goauthentik.io/api]
     keep_tokens: true
 authentik:
   internal_url: "http://authentik.authentik.svc:9000"
@@ -136,4 +137,50 @@ fn schema_covers_platform_and_app_sections() {
     ] {
         assert!(s.contains(key), "schema misses {key}");
     }
+}
+
+#[test]
+fn validates_oidc_api_scope_allowed_hosts_bookmark_ids_and_health_statuses() {
+    let yaml = OIDC.replace(
+        "scopes: [openid, profile, email, goauthentik.io/api]",
+        "scopes: [openid, profile, email]",
+    );
+    let errs = errors(&yaml);
+    assert!(
+        errs.iter().any(|e| e.starts_with("auth.oidc.scopes")),
+        "{errs:?}"
+    );
+
+    let bad_hosts = format!("{OIDC}authentik_extra:\n");
+    let _ = bad_hosts;
+    let yaml_hosts = OIDC.replace(
+        "internal_url: \"http://authentik.authentik.svc:9000\"",
+        "internal_url: \"http://authentik.authentik.svc:9000\"\n  icon_proxy:\n    allowed_hosts: [\"https://cdn.example.com/path\", \"cdn.example.com:8443\"]",
+    );
+    let errs = errors(&yaml_hosts);
+    assert!(
+        errs.iter()
+            .any(|e| e.starts_with("authentik.icon_proxy.allowed_hosts[0]")),
+        "{errs:?}"
+    );
+    assert!(
+        errs.iter()
+            .any(|e| e.starts_with("authentik.icon_proxy.allowed_hosts[1]")),
+        "{errs:?}"
+    );
+
+    let yaml_bm = OIDC.replace("id: pve", "id: \"../evil/path\"");
+    let errs = errors(&yaml_bm);
+    assert!(
+        errs.iter().any(|e| e.starts_with("bookmarks.[0].id")),
+        "{errs:?}"
+    );
+
+    let yaml_health = format!("{OIDC}health:\n  enabled: true\n  expected_statuses: []\n");
+    let errs = errors(&yaml_health);
+    assert!(
+        errs.iter()
+            .any(|e| e.starts_with("health.expected_statuses")),
+        "{errs:?}"
+    );
 }
