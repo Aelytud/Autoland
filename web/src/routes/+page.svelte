@@ -11,6 +11,7 @@
     ErrorState,
     Icon,
     ListSkeleton,
+    AsciiLayer,
     brandIcon,
     getKronosTheme,
     pushToast,
@@ -260,7 +261,7 @@
     {#if customChoice}
       <BrandMark icon={customChoice} size={Math.round(px * 0.5)} />
     {:else}
-      <AppLogo sources={logoCandidates(a, icon?.slug, a.iconUrl ? iconUrlForTheme(a.iconUrl, iconTheme) : null)} size={Math.round(px * 0.62)}>
+      <AppLogo sources={logoCandidates(a, icon?.slug, a.iconUrl ? iconUrlForTheme(a.iconUrl, iconTheme) : null)} size={Math.round(px * 0.62)} dark={iconTheme === 'dark'}>
         {#snippet fallback()}
           {#if icon}
             <BrandMark {icon} size={Math.round(px * 0.5)} />
@@ -315,7 +316,8 @@
 <ContextMenu itemsFor={menuFor}>
   <div class="ln" class:is-compact={isCompact}>
     <header class="ln-head" class:has-banner={hasBanner}>
-      {#if hasBanner}<div class="ln-banner" aria-hidden="true"><WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} /></div>{/if}
+      {#if hasBanner}<div class="ln-banner" aria-hidden="true"><WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} /></div>
+      {:else}<div class="ln-sand" aria-hidden="true"><AsciiLayer variant="sand" strength={0.14} interactive /></div>{/if}
       <button type="button" class="ln-custom" onclick={() => (customizing = true)}><Icon name="sliders" size={14} />Customize</button>
       {#if greetingEnabled}
         <p class="ln-date">{dateTimeLine}</p>
@@ -509,6 +511,8 @@
   .ln-head { position: relative; display: flex; flex-direction: column; align-items: center; padding: 44px 24px 36px; border-radius: 20px; text-align: center; isolation: isolate; }
   .ln-head.has-banner { padding: 64px 24px 40px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); }
   .ln-banner { position: absolute; inset: 0; z-index: -2; }
+  /* Without a banner: a still grain at the edges of the header that the pointer stirs up. */
+  .ln-sand { position: absolute; inset: 0; z-index: -2; border-radius: inherit; overflow: hidden; mask-image: radial-gradient(ellipse 70% 90% at 50% 50%, transparent 35%, black 95%); }
   .ln-head.has-banner::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.38)); }
   .ln-head.has-banner .ln-date, .ln-head.has-banner h1, .ln-head.has-banner .ln-status { color: white; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
   .ln-head.has-banner .ln-search { background: color-mix(in srgb, var(--bg-000) 92%, transparent); backdrop-filter: blur(12px); box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45); }

@@ -15,7 +15,7 @@ use metrics::counter;
 #[command(
     name = "autoland",
     version,
-    about = "Autoland – Kubernetes-native application portal powered by Authentik"
+    about = "Autoland: Kubernetes-native application portal powered by Authentik"
 )]
 struct Cli {
     /// Path to `autoland.yaml` (default: `./autoland.yaml` if present).
