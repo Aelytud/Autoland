@@ -11,16 +11,23 @@ export interface Prefs {
   showStatus: boolean;
   showQuick: boolean;
   showAdmin: boolean;
-  compact: boolean;
+  /** Explicit user density override; `null` follows `settings.portal.defaultDensity`. */
+  compact: boolean | null;
   hidden: string[];
 }
 
 const KEY = 'autoland:prefs';
-const DEFAULTS: Prefs = { wallpaper: 'meadow', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: false, hidden: [] };
+const DEFAULTS: Prefs = { wallpaper: 'meadow', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: null, hidden: [] };
 
 function read(): Prefs {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) };
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    return {
+      ...DEFAULTS,
+      ...parsed,
+      compact: typeof parsed.compact === 'boolean' ? parsed.compact : null,
+      hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((h): h is string => typeof h === 'string') : []
+    };
   } catch {
     return { ...DEFAULTS };
   }

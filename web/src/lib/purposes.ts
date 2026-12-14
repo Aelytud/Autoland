@@ -57,11 +57,19 @@ export function purposeOf(a: PortalApp, brandSlug?: string | null): Purpose {
 }
 
 /** How well a purpose and app answer a search; -1 when not at all. Lower is better. */
-export function purposeScore(a: PortalApp, p: Purpose, q: string): number {
+export function purposeScore(a: PortalApp, p: Purpose, q: string, groupTitle?: string): number {
   const has = (s: string) => s.toLowerCase().includes(q);
   if (has(p.title) || a.name.toLowerCase().startsWith(q)) return 0;
   if (p.words.some((w) => w.startsWith(q) || q.startsWith(w))) return 1;
   if ((p.put && has(p.put)) || has(a.name)) return 2;
-  if (has(p.what) || a.tags.some((t) => t.toLowerCase().startsWith(q)) || has(a.description ?? '')) return 3;
+  if (
+    has(p.what) ||
+    a.tags.some((t) => t.toLowerCase().startsWith(q)) ||
+    has(a.description ?? '') ||
+    has(a.group) ||
+    (groupTitle ? has(groupTitle) : false)
+  ) {
+    return 3;
+  }
   return -1;
 }

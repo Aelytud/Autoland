@@ -482,7 +482,7 @@ async fn settings_hide_admin_url_from_non_admins() {
 
     cfg.auth.dev.groups = vec!["admins".to_string()];
     let body = json_body(
-        build_app(AppState::for_tests(cfg).unwrap()).await,
+        build_app(AppState::for_tests(cfg.clone()).unwrap()).await,
         "/api/v1/settings",
     )
     .await;
@@ -490,6 +490,15 @@ async fn settings_hide_admin_url_from_non_admins() {
         body["portal"]["authentikAdminUrl"],
         json!("https://auth.example.com/if/admin/")
     );
+    assert_eq!(body["rbacPersistent"], json!(false));
+
+    cfg.rbac_store_path = Some("/tmp/autoland-test-rbac.json".into());
+    let body_persistent = json_body(
+        build_app(AppState::for_tests(cfg).unwrap()).await,
+        "/api/v1/settings",
+    )
+    .await;
+    assert_eq!(body_persistent["rbacPersistent"], json!(true));
 }
 
 #[tokio::test]

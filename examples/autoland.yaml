@@ -23,6 +23,9 @@ auth:
     keep_tokens: true
     end_session_url: "https://auth.example.com/application/o/autoland/end-session/"
 
+# Persist RBAC group assignments across restarts (recommended when persistence is enabled):
+# rbac_store_path: "/var/lib/autoland/rbac.json"
+
 limits:
   portal_refresh_per_min: 12
   icons_per_min: 120

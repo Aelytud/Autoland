@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Icon, Status, type Tone } from '@aelytud/kronos-ui';
+  import { SessionRow, matchBrandIcon } from '@aelytud/kronos-ui';
   import { portalApi } from '../api/portal.js';
   import type {
     KetoWidgetMetaDto,
@@ -15,7 +15,7 @@
 
   let widget = $state<KetoWidgetResponse | null>(null);
 
-  async function loadKeto(): Promise<void> {
+  async function loadKeto(isCancelled: () => boolean): Promise<void> {
     if (!meta.enabled) return;
     try {
       if (meta.mode === 'browser_direct' && meta.publicUrl) {
@@ -32,6 +32,7 @@
           template?: { displayName?: string; icon?: string | null };
           streamUrl?: string;
         }>;
+        if (isCancelled()) return;
         const workspaces: KetoWorkspaceSummary[] = raw.map((ws) => ({
           name: ws.name,
           templateRef: ws.spec?.templateRef ?? '',
@@ -51,8 +52,12 @@
         };
         return;
       }
-      widget = await portalApi.getKetoWidget();
+      const res = await portalApi.getKetoWidget();
+      if (!isCancelled()) {
+        widget = res;
+      }
     } catch {
+      if (isCancelled()) return;
       widget = {
         enabled: true,
         mode: meta.mode,
@@ -64,7 +69,11 @@
   }
 
   $effect(() => {
-    void loadKeto();
+    let cancelled = false;
+    void loadKeto(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   });
 
   const activeWorkspaces = $derived(
@@ -73,12 +82,8 @@
     )
   );
 
-  function phaseTone(phase: string): Tone | undefined {
-    if (phase === 'Ready') return 'success';
-    if (phase === 'Starting' || phase === 'PullingImage' || phase === 'Pending') return 'warning';
-    if (phase === 'Error' || phase === 'Failed') return 'danger';
-    return undefined;
-  }
+  const busyPhases = ['Starting', 'PullingImage', 'Pending'];
+  const failedPhases = ['Error', 'Failed'];
 </script>
 
 {#if meta.enabled && widget?.available && activeWorkspaces.length}
@@ -87,16 +92,19 @@
       <h2 id="kw-title">Running in Keto</h2>
       {#if meta.publicUrl}<a href={meta.publicUrl} target="_blank" rel="noopener noreferrer">All workspaces</a>{/if}
     </div>
+    <!-- The same rows as Keto's own launcher (SessionRow from the kit). -->
     <div class="kw-list">
       {#each activeWorkspaces.slice(0, 4) as ws (ws.name)}
-        <a class="kw-item" href={ws.streamUrl || meta.publicUrl || '#'} target="_blank" rel="noopener noreferrer">
-          <span class="kw-icon"><Icon name={ws.icon === 'globe' ? 'globe' : ws.icon === 'code' ? 'code' : 'monitor'} size={16} /></span>
-          <span class="kw-text">
-            <strong>{ws.displayName}</strong>
-            <Status tone={phaseTone(ws.phase)} quiet>{ws.phase === 'Ready' ? 'Running' : ws.phase}</Status>
-          </span>
-          <span class="kw-resume">Resume <Icon name="arrow-up-right" size={12} /></span>
-        </a>
+        <SessionRow
+          title={ws.displayName}
+          icon={matchBrandIcon({ name: ws.displayName, slug: ws.templateRef })}
+          meta={ws.phase === 'Ready' ? 'running' : failedPhases.includes(ws.phase) ? 'failed' : `${ws.phase}…`}
+          busy={busyPhases.includes(ws.phase)}
+          bad={failedPhases.includes(ws.phase)}
+          action="Switch to ↗"
+          href={ws.streamUrl || meta.publicUrl || '#'}
+          external
+        />
       {/each}
     </div>
   </section>
@@ -106,12 +114,5 @@
   .kw-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--space-3); }
   .kw-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .kw-head a { font-size: 13px; color: var(--ink-muted); }
-  .kw-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-3); }
-  .kw-item { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg-100); color: var(--ink); text-decoration: none; transition: border-color 120ms ease; }
-  .kw-item:hover { border-color: var(--line-strong); }
-  .kw-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .kw-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-md); background: var(--inverse); color: var(--on-inverse); }
-  .kw-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 13px; }
-  .kw-resume { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-muted); }
-  .kw-item:hover .kw-resume { color: var(--ink); }
+  .kw-list { display: flex; flex-direction: column; }
 </style>

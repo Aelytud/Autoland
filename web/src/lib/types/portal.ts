@@ -28,6 +28,7 @@ export interface WidgetMetadataDto {
 export interface SettingsResponse {
   portal: PortalMetadataDto;
   widgets: WidgetMetadataDto;
+  rbacPersistent?: boolean;
 }
 
 export interface PortalApp {

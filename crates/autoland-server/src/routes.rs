@@ -36,7 +36,9 @@ type AccessToken = Option<Extension<OidcAccessToken>>;
 
 fn authentik_error(err: AuthentikError) -> ApiError {
     match err {
-        AuthentikError::MissingCredentials(msg) => ApiError::unauthorized(msg),
+        AuthentikError::MissingCredentials(msg) => {
+            ApiError::new(StatusCode::UNAUTHORIZED, "authentik_credentials_required").detail(msg)
+        }
         AuthentikError::Forbidden(msg) => ApiError::forbidden(msg),
         AuthentikError::Icon { status, message } => ApiError::new(
             StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -53,6 +55,7 @@ fn authentik_error(err: AuthentikError) -> ApiError {
 pub struct SettingsResponse {
     pub portal: PortalMetadataDto,
     pub widgets: WidgetMetadataDto,
+    pub rbac_persistent: bool,
 }
 
 #[derive(Serialize)]
@@ -131,6 +134,7 @@ pub async fn get_settings(
                 public_url: cfg.widgets.keto.public_url.clone(),
             },
         },
+        rbac_persistent: cfg.rbac_store_path.is_some(),
     })
 }
 

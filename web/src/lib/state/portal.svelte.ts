@@ -1,9 +1,8 @@
-import { pushToast } from "@aelytud/kronos-ui";
-import { errorMessage } from "@aelytud/kronos-ui";
+import { ApiError, errorMessage, pushToast } from "@aelytud/kronos-ui";
+import { redirectToLogin } from "../api/client.js";
 import { portalApi } from "../api/portal.js";
 import { session } from "./session.svelte.js";
 import type {
-  DensityMode,
   PortalResponse,
   SettingsResponse,
   TargetHealth,
@@ -12,30 +11,29 @@ import type {
 interface StoredPortalPrefs {
   pinnedIds: string[];
   recentIds: string[];
-  density?: DensityMode;
 }
 
 const MAX_RECENTS = 8;
 
 let settings = $state<SettingsResponse | null>(null);
 let portal = $state<PortalResponse | null>(null);
-let selectedGroup = $state<string>("All");
 let loading = $state<boolean>(true);
 let refreshing = $state<boolean>(false);
 let error = $state<string | null>(null);
+let errorCode = $state<string | null>(null);
 
 let pinnedIds = $state<string[]>([]);
 let recentIds = $state<string[]>([]);
-let density = $state<DensityMode>("compact");
 let loadedPrefsForUid: string | undefined;
 
 let stopSse: (() => void) | null = null;
+let subscribedIds = "";
 
 function storageKey(uid: string | null): string {
   return `autoland:portal:prefs:${uid || "anon"}`;
 }
 
-function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
+function loadPrefs(uid: string | null): void {
   const key = uid || "anon";
   if (loadedPrefsForUid === key) return;
   loadedPrefsForUid = key;
@@ -43,7 +41,6 @@ function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
   if (typeof localStorage === "undefined") {
     pinnedIds = [];
     recentIds = [];
-    density = defaultDensity;
     return;
   }
 
@@ -52,7 +49,6 @@ function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
     if (!raw) {
       pinnedIds = [];
       recentIds = [];
-      density = defaultDensity;
       return;
     }
     const parsed = JSON.parse(raw) as Partial<StoredPortalPrefs>;
@@ -64,14 +60,9 @@ function loadPrefs(uid: string | null, defaultDensity: DensityMode): void {
           .filter((s): s is string => typeof s === "string")
           .slice(0, MAX_RECENTS)
       : [];
-    density =
-      parsed.density === "compact" || parsed.density === "grid"
-        ? parsed.density
-        : defaultDensity;
   } catch {
     pinnedIds = [];
     recentIds = [];
-    density = defaultDensity;
   }
 }
 
@@ -81,7 +72,6 @@ function persistPrefs(): void {
     const payload: StoredPortalPrefs = {
       pinnedIds,
       recentIds,
-      density,
     };
     localStorage.setItem(
       storageKey(session.user?.subject ?? null),
@@ -95,6 +85,29 @@ function persistPrefs(): void {
 export function closeSse(): void {
   stopSse?.();
   stopSse = null;
+  subscribedIds = "";
+}
+
+export async function loadSettings(): Promise<SettingsResponse | null> {
+  try {
+    const res = await portalApi.getSettings();
+    settings = res;
+    return res;
+  } catch {
+    return settings;
+  }
+}
+
+export function failPortalLoad(err: unknown): void {
+  error = errorMessage(err);
+  errorCode = err instanceof ApiError ? err.code : null;
+  loading = false;
+  refreshing = false;
+}
+
+export function finishPortalBootstrapWithoutCatalog(): void {
+  loading = false;
+  refreshing = false;
 }
 
 export async function loadPortal(forceRefresh = false): Promise<void> {
@@ -104,22 +117,30 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
     loading = true;
   }
   error = null;
+  errorCode = null;
 
   try {
+    const fetchSettings = !settings || forceRefresh;
     const [settingsRes, portalRes] = await Promise.all([
-      portalApi.getSettings(),
+      fetchSettings ? portalApi.getSettings() : Promise.resolve(settings),
       portalApi.getPortal(forceRefresh),
     ]);
-    settings = settingsRes;
+    if (settingsRes) {
+      settings = settingsRes;
+    }
     portal = portalRes;
-    loadPrefs(
-      session.user?.subject ?? null,
-      settingsRes.portal.defaultDensity ?? "compact",
-    );
+    loadPrefs(session.user?.subject ?? null);
+
+    const nextIds = portalRes.apps
+      .map((a) => a.id)
+      .sort()
+      .join("\0");
 
     if (!portalRes.healthEnabled) {
       closeSse();
-    } else if (!stopSse) {
+    } else if (forceRefresh || !stopSse || nextIds !== subscribedIds) {
+      closeSse();
+      subscribedIds = nextIds;
       stopSse = portalApi.subscribeStatusEvents({
         onSnapshot(snap) {
           if (portal) {
@@ -134,17 +155,50 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
             };
           }
         },
+        onUnauthorized: redirectToLogin,
       });
     }
     if (forceRefresh) {
       pushToast({ title: "Catalog refreshed", tone: "success" });
     }
   } catch (err) {
-    // 401 is handled by the API client (redirect to /login).
+    // 401 session errors are handled by the API client (redirect to /login);
+    // authentik_credentials_required surfaces here so the user sees an ErrorState.
     error = errorMessage(err);
+    errorCode = err instanceof ApiError ? err.code : null;
   } finally {
     loading = false;
     refreshing = false;
+  }
+}
+
+export async function bootstrapPortal(): Promise<void> {
+  error = null;
+  errorCode = null;
+  loading = true;
+
+  let user = session.user;
+  if (!user) {
+    try {
+      user = await session.load();
+    } catch (err) {
+      failPortalLoad(err);
+      return;
+    }
+  }
+
+  if (!user) {
+    finishPortalBootstrapWithoutCatalog();
+    return;
+  }
+
+  // Always load portal settings for any authenticated user (e.g. rbac.read-only on /access).
+  void loadSettings();
+
+  if (session.isAdmin || session.can("apps.read")) {
+    await loadPortal(false);
+  } else {
+    finishPortalBootstrapWithoutCatalog();
   }
 }
 
@@ -154,14 +208,6 @@ export function getSettings(): SettingsResponse | null {
 
 export function getPortalState(): PortalResponse | null {
   return portal;
-}
-
-export function getSelectedGroup(): string {
-  return selectedGroup;
-}
-
-export function setSelectedGroup(group: string): void {
-  selectedGroup = group;
 }
 
 export function isPortalLoading(): boolean {
@@ -176,16 +222,16 @@ export function getPortalError(): string | null {
   return error;
 }
 
+export function getPortalErrorCode(): string | null {
+  return errorCode;
+}
+
 export function getPinnedIds(): string[] {
   return pinnedIds;
 }
 
 export function getRecentIds(): string[] {
   return recentIds;
-}
-
-export function getDensity(): DensityMode {
-  return density;
 }
 
 export function isPinned(id: string): boolean {
@@ -206,10 +252,5 @@ export function recordLaunch(id: string): void {
     0,
     MAX_RECENTS,
   );
-  persistPrefs();
-}
-
-export function toggleDensity(): void {
-  density = density === "grid" ? "compact" : "grid";
   persistPrefs();
 }

@@ -86,9 +86,13 @@ async fn serve(source: Source) -> anyhow::Result<()> {
     let health = HealthRegistry::new();
     health.sync_static_targets(&cfg);
 
-    let rbac_store: Arc<dyn RbacStore> = match &cfg.rbac_store_path {
-        Some(path) => Arc::new(FileRbacStore::open_or_fallback(path)),
-        None => Arc::new(MemoryRbacStore::new()),
+    let rbac_store: Arc<dyn RbacStore> = if let Some(path) = &cfg.rbac_store_path {
+        Arc::new(FileRbacStore::open_or_fallback(path))
+    } else {
+        tracing::warn!(
+            "rbac_store_path is not configured; RBAC group changes are stored in memory only and will not survive restarts"
+        );
+        Arc::new(MemoryRbacStore::new())
     };
     let rbac = build_rbac_service(rbac_store, &cfg);
     rbac.ensure_defaults()

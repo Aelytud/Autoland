@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [tailwindcss(), sveltekit()],
   server: {
     proxy: {
-      '/api': { target: apiTarget, changeOrigin: true }
+      '/api': { target: apiTarget, changeOrigin: false }
     }
   }
 });

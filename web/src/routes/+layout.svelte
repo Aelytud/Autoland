@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { installKeyNav } from '@aelytud/kronos-ui';
+  import { onNavigate } from '$app/navigation';
+  import { installKeyNav, pageTransition } from '@aelytud/kronos-ui';
   import '../app.css';
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
   import {
-    DataSourceBanner,
     Dropdown,
     Icon,
     ToastViewport,
@@ -14,7 +14,7 @@
     type MenuItem
   } from '@aelytud/kronos-ui';
   import { session } from '$lib/state/session.svelte.js';
-  import { closeSse, getSettings, loadPortal } from '$lib/state/portal.svelte.js';
+  import { bootstrapPortal, closeSse, getSettings } from '$lib/state/portal.svelte.js';
 
   /*
    * Autoland is a start page, not an admin console: no sidebar, no status line, no breadcrumbs.
@@ -37,9 +37,7 @@
   // Anonymous users are sent to /login by the API client (401 handler).
   $effect(() => {
     if (onLogin) return;
-    void session.load().then((user) => {
-      if (user && (session.isAdmin || session.can('apps.read'))) void loadPortal(false);
-    });
+    void bootstrapPortal();
     return () => closeSse();
   });
 
@@ -54,16 +52,22 @@
 
   const accountMenu = $derived<MenuItem[]>([
     { heading: session.user?.displayName ?? session.user?.username ?? 'Signed in' },
-    ...(settings?.portal.authentikUserSettingsUrl ? [{ label: 'Account settings', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikUserSettingsUrl ?? '', '_blank', 'noopener') }] : []),
+    ...(settings?.portal.authentikUserSettingsUrl ? [{ label: 'Account settings', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikUserSettingsUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
+    ...(settings?.portal.authentikAdminUrl ? [{ label: 'Authentik admin', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikAdminUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
     ...(session.canViewAccess ? [{ label: 'Who can see which apps', onSelect: () => (window.location.href = '/access') }] : []),
     ...(session.user && session.user.method !== 'dev' ? [{ separator: true }, { label: 'Sign out', onSelect: () => void session.logout() }] : [])
   ]);
 
   // Arrows or WASD move, E or Enter presses, Q closes or goes back.
   $effect(() => installKeyNav({ onQuit: () => { if (location.pathname !== '/') history.back(); } }));
+
+  // Pages rise in softly instead of popping (kit motion helper).
+  onNavigate(pageTransition);
 </script>
 
-<DataSourceBanner />
+<svelte:head>
+  <title>{settings?.portal.title || 'Autoland'}</title>
+</svelte:head>
 
 {#if onLogin}
   {@render children()}
@@ -72,7 +76,7 @@
     <div class="al-sheet">
       <header class="al-top">
         <a class="al-brand" href="/">
-          <img src="/logo.svg" alt="" width="22" height="22" />
+          <img src="/logo.svg" alt="" width="32" height="32" />
           <span>{settings?.portal.title || 'Autoland'}</span>
         </a>
         <div class="al-top-right">
@@ -105,7 +109,7 @@
   :global([data-theme='light']) .al-frame { --al-frame: color-mix(in srgb, var(--bg-000) 94%, var(--ink)); }
   .al-sheet { display: flex; flex-direction: column; height: 100%; border-radius: 12px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
   .al-top { display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 14px 0 18px; }
-  .al-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
+  .al-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
   .al-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
   .al-brand img { border-radius: 6px; }
   .al-top-right { display: flex; align-items: center; gap: 6px; }

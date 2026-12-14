@@ -15,8 +15,8 @@ const config = {
         'style-src': ['self', 'unsafe-inline'],
         'img-src': ['self', 'data:', 'blob:'],
         'font-src': ['self', 'data:'],
-        // https: only for widgets.keto.mode = browser_direct (cross-origin fetch to Keto).
-        'connect-src': ['self', 'https:'],
+        // https:/http: for widgets.keto.mode = browser_direct (cross-origin fetch to public or LAN Keto).
+        'connect-src': ['self', 'https:', 'http:'],
         'object-src': ['none'],
         'base-uri': ['self'],
         'form-action': ['self']

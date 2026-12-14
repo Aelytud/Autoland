@@ -286,7 +286,7 @@ impl AuthentikClient {
             .into_iter()
             .find(|u| u.username == username)
             .ok_or_else(|| {
-                AuthentikError::MissingCredentials(format!("Authentik user '{username}' not found"))
+                AuthentikError::Forbidden(format!("Authentik user '{username}' not found"))
             })?;
 
         insert_bounded(
@@ -332,6 +332,12 @@ impl AuthentikClient {
             if status.as_u16() == 401 {
                 let raw_body = resp.text().await.unwrap_or_default();
                 warn!(status = 401, body = %raw_body, "Authentik rejected credentials");
+                if superuser_full_list {
+                    return Err(AuthentikError::ApiStatus {
+                        status: 401,
+                        body: truncate_error_body(&raw_body),
+                    });
+                }
                 return Err(AuthentikError::MissingCredentials(
                     "Authentik credentials expired or invalid".to_string(),
                 ));

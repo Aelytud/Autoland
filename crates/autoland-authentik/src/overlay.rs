@@ -274,6 +274,15 @@ fn resolve_icon_fields(
     if trimmed.starts_with("fa://") {
         return (None, None);
     }
+    if !trimmed.is_empty()
+        && !trimmed.contains('/')
+        && !trimmed.contains(':')
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return (None, Some(trimmed.to_string()));
+    }
     if !(trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
         || (trimmed.starts_with('/') && !trimmed.starts_with("//")))

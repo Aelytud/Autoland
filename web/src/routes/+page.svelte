@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Badge,
     BrandIconPicker,
     BrandMark,
     Button,
@@ -11,7 +12,7 @@
     Icon,
     ListSkeleton,
     brandIcon,
-    matchBrandIcon,
+    getKronosTheme,
     pushToast,
     registerHotkey,
     type BrandIcon,
@@ -23,10 +24,14 @@
   import WallpaperArt from '$lib/components/WallpaperArt.svelte';
   import { pictureToDataUrl, prefs, resetPrefs, savePrefs, type Wallpaper } from '$lib/prefs.svelte.js';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
+  import { redirectToLogin } from '$lib/api/client.js';
+  import { iconUrlForTheme, resolveBrandIcon, resolveFallbackUiIcon } from '$lib/icons.js';
   import { session } from '$lib/state/session.svelte.js';
   import {
+    bootstrapPortal,
     getPinnedIds,
     getPortalError,
+    getPortalErrorCode,
     getPortalState,
     getRecentIds,
     getSettings,
@@ -45,10 +50,15 @@
   const loading = $derived(isPortalLoading());
   const refreshing = $derived(isPortalRefreshing());
   const error = $derived(getPortalError());
+  const errorCode = $derived(getPortalErrorCode());
   const pinnedIds = $derived(getPinnedIds());
   const recentIds = $derived(getRecentIds());
   const canRead = $derived(session.isAdmin || session.can('apps.read'));
   const canRefresh = $derived(session.isAdmin || session.can('apps.refresh'));
+  const iconTheme = $derived<'light' | 'dark'>(getKronosTheme() === 'light' ? 'light' : 'dark');
+  const isCompact = $derived(prefs.compact ?? (settings?.portal.defaultDensity === 'compact'));
+  const greetingEnabled = $derived(settings?.widgets.greetingEnabled ?? true);
+  const showStatusSummary = $derived(settings?.widgets.showStatsSummary ?? true);
 
   const apps = $derived((portal?.apps ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder));
   const health = $derived(portal?.health ?? {});
@@ -66,12 +76,20 @@
       return {};
     }
   }
+  let failedIcons = $state<Record<string, boolean>>({});
+  $effect(() => {
+    void portal?.refreshedAt;
+    failedIcons = {};
+  });
+  function markIconFailed(id: string): void {
+    failedIcons = { ...failedIcons, [id]: true };
+  }
   function autoIcon(a: PortalApp): BrandIcon | null {
-    return matchBrandIcon({ name: a.name, url: a.launchUrl, slug: a.slug, tags: a.tags });
+    return resolveBrandIcon(a);
   }
   function iconFor(a: PortalApp): BrandIcon | null {
     if (a.id in iconChoice) return brandIcon(iconChoice[a.id]) ?? autoIcon(a);
-    return a.iconName ? (brandIcon(a.iconName) ?? autoIcon(a)) : autoIcon(a);
+    return autoIcon(a);
   }
   let iconTarget = $state<PortalApp | null>(null);
   let iconDraft = $state<string | null>(null);
@@ -120,7 +138,11 @@
   }
   const hasBanner = $derived(prefs.wallpaper !== 'none' && (prefs.wallpaper !== 'custom' || Boolean(prefs.customImage)));
   const shelves = $derived(KINDS.map((k) => ({ ...k, items: everyday.filter((x) => x.p.kind === k.kind) })).filter((k) => k.items.length));
+  const showAdminShelf = $derived(adminItems.length > 0 && (prefs.showAdmin || shelves.length === 0));
+  const displayedItems = $derived(showAdminShelf ? [...everyday, ...adminItems] : everyday);
+  const hasTogetherShelf = $derived(shelves.some((s) => s.kind === 'together'));
   const places = $derived(everyday.filter((x) => x.p.put));
+  const groupTitles = $derived(new Map((portal?.groups ?? []).map((g) => [g.name, g.title])));
 
   // --- Search answers "what do you want to do?" -----------------------------------------------
   let query = $state('');
@@ -130,7 +152,7 @@
     const q = query.trim().toLowerCase();
     if (!q) return [];
     return items
-      .map((x) => ({ ...x, s: purposeScore(x.a, x.p, q) }))
+      .map((x) => ({ ...x, s: purposeScore(x.a, x.p, q, groupTitles.get(x.a.group)) }))
       .filter((x) => x.s >= 0)
       .sort((x, y) => x.s - y.s || (x.p.kind === 'admin' ? 1 : 0) - (y.p.kind === 'admin' ? 1 : 0));
   });
@@ -170,16 +192,14 @@
   });
 
   // --- How things are, said once -----------------------------------------------------------------
-  const broken = $derived(everyday.filter((x) => health[x.a.id]?.state === 'down'));
-  const slow = $derived(everyday.filter((x) => health[x.a.id]?.state === 'degraded'));
-  const adminDown = $derived(adminItems.filter((x) => health[x.a.id]?.state === 'down').length);
+  const broken = $derived(displayedItems.filter((x) => health[x.a.id]?.state === 'down'));
+  const slow = $derived(displayedItems.filter((x) => health[x.a.id]?.state === 'degraded'));
   const statusLine = $derived.by(() => {
-    const names = (xs: typeof everyday) => xs.map((x) => `“${x.p.title}”`).join(' and ');
-    if (broken.length) return { tone: 'danger', text: `${names(broken)} ${broken.length === 1 ? 'is' : 'are'} not working right now. Everything else is fine.` };
-    if (slow.length) return { tone: 'warning', text: `${names(slow)} ${slow.length === 1 ? 'is' : 'are'} slow right now. Everything else is fine.` };
-    return { tone: 'success', text: 'Everything is working.' };
+    const names = (xs: typeof displayedItems) => xs.map((x) => x.p.title).join(' and ');
+    if (broken.length) return { tone: 'danger', who: names(broken), text: broken.length === 1 ? 'is down right now. Everything else works.' : 'are down right now. Everything else works.' };
+    if (slow.length) return { tone: 'warning', who: names(slow), text: slow.length === 1 ? 'is slow right now. Everything else works.' : 'are slow right now. Everything else works.' };
+    return { tone: 'success', who: '', text: 'Everything is working.' };
   });
-  let showAdmin = $state(false);
 
   function host(url: string): string {
     try {
@@ -203,19 +223,47 @@
     ];
   }
 
+  let now = $state(new Date());
+  $effect(() => {
+    const timer = setInterval(() => {
+      now = new Date();
+    }, 30_000);
+    return () => clearInterval(timer);
+  });
+
   const greeting = $derived.by(() => {
-    const h = new Date().getHours();
+    const h = now.getHours();
     const part = h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
     const name = session.user?.displayName?.split(' ')[0] ?? session.user?.username;
     return name ? `${part}, ${name}` : part;
   });
-  const today = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const dateTimeLine = $derived.by(() => {
+    const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+    const time = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: settings?.widgets.clockFormat === '12h'
+    }).format(now);
+    return `${day} · ${time}`;
+  });
 </script>
 
 {#snippet logo(a: PortalApp, px: number)}
+  {@const customChoice = a.id in iconChoice && iconChoice[a.id] ? brandIcon(iconChoice[a.id]) : null}
   {@const icon = iconFor(a)}
+  {@const uiIcon = resolveFallbackUiIcon(a)}
   <span class="ln-icon" style:width="{px}px" style:height="{px}px" style:border-radius="{Math.round(px * 0.27)}px">
-    {#if a.iconUrl}<img class="ln-img" src={a.iconUrl} alt="" />{:else if icon}<BrandMark {icon} size={Math.round(px * 0.5)} />{:else}<span class="ln-letters" style:font-size="{Math.round(px * 0.34)}px">{a.name.slice(0, 2)}</span>{/if}
+    {#if customChoice}
+      <BrandMark icon={customChoice} size={Math.round(px * 0.5)} />
+    {:else if a.iconUrl && !failedIcons[a.id]}
+      <img class="ln-img" src={iconUrlForTheme(a.iconUrl, iconTheme)} alt="" onerror={() => markIconFailed(a.id)} />
+    {:else if icon}
+      <BrandMark {icon} size={Math.round(px * 0.5)} />
+    {:else if uiIcon}
+      <Icon name={uiIcon} size={Math.round(px * 0.5)} />
+    {:else}
+      <span class="ln-letters" style:font-size="{Math.round(px * 0.34)}px">{a.name.slice(0, 2)}</span>
+    {/if}
   </span>
 {/snippet}
 
@@ -224,38 +272,50 @@
   <a class="ln-card" class:is-active={active} class:is-down={st === 'down'} data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>
     {@render logo(x.a, 44)}
     <span class="ln-card-body">
-      <strong>{x.p.title}</strong>
+      <span class="ln-card-title">
+        <strong>{x.p.title}</strong>
+        {#if x.a.badge}<Badge tone="neutral">{x.a.badge}</Badge>{/if}
+      </span>
       {#if x.p.what}<span class="ln-what">{x.p.what}</span>{/if}
       <span class="ln-via">
-        {#if st === 'down'}<span class="ln-dot is-down"></span>Not working right now · {x.a.name}
-        {:else if st === 'degraded'}<span class="ln-dot"></span>Slow right now · {x.a.name}
-        {:else}Opens {x.a.name}{/if}
+        {#if st === 'down'}<span class="ln-bad is-down">Not working right now</span> · {x.a.name}
+        {:else if st === 'degraded'}<span class="ln-bad">Slow right now</span> · {x.a.name}
+        {:else}Opens {x.a.name}{/if}{#if x.a.publisher && x.a.publisher.toLowerCase() !== x.a.name.toLowerCase()} · {x.a.publisher}{/if}
       </span>
     </span>
   </a>
 {/snippet}
 
 <ContextMenu itemsFor={menuFor}>
-  <div class="ln" class:is-compact={prefs.compact}>
+  <div class="ln" class:is-compact={isCompact}>
     <header class="ln-head" class:has-banner={hasBanner}>
       {#if hasBanner}<div class="ln-banner" aria-hidden="true"><WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} /></div>{/if}
       <button type="button" class="ln-custom" onclick={() => (customizing = true)}><Icon name="sliders" size={14} />Customize</button>
-      <p class="ln-date">{today}</p>
-      <h1>{greeting}</h1>
+      {#if greetingEnabled}
+        <p class="ln-date">{dateTimeLine}</p>
+        <h1>{greeting}</h1>
+      {:else}
+        <h1>{settings?.portal.title || 'Autoland'}</h1>
+        {#if settings?.portal.subtitle}<p class="ln-date">{settings.portal.subtitle}</p>{/if}
+      {/if}
       <label class="ln-search">
         <Icon name="search" size={18} />
         <input bind:this={searchEl} bind:value={query} type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
         {#if query && results.length}<span class="ln-hint">↵ opens</span>{:else}<kbd class="u-kbd">/</kbd>{/if}
       </label>
-      {#if portal && !query.trim() && prefs.showStatus}
-        <p class="ln-status is-{statusLine.tone}"><span class="ln-dot is-{statusLine.tone}"></span>{statusLine.text}</p>
+      {#if portal && portal.healthEnabled && !query.trim() && prefs.showStatus && showStatusSummary}
+        <p class="ln-status is-{statusLine.tone}">{#if statusLine.who}<strong>{statusLine.who}</strong>&nbsp;{/if}{statusLine.text}</p>
       {/if}
     </header>
 
     {#if session.user && !canRead}
       <Callout tone="warning" word="Access">You are signed in but may not see any apps yet. Ask an admin to add you to an Autoland group.</Callout>
     {:else if error && !portal}
-      <ErrorState title="Could not load your apps" description={error} onretry={() => void loadPortal()} />
+      {#if errorCode === 'authentik_credentials_required'}
+        <ErrorState title="Sign in again to load your apps" description={error} retryLabel="Sign in" onretry={() => redirectToLogin()} />
+      {:else}
+        <ErrorState title="Could not load your apps" description={error} onretry={() => void bootstrapPortal()} />
+      {/if}
     {:else if loading && !portal}
       <ListSkeleton rows={3} />
     {:else if query.trim()}
@@ -272,12 +332,17 @@
           {#if canRefresh}<Button icon="refresh" loading={refreshing} onclick={() => void loadPortal(true)}>Check again</Button>{/if}
         {/snippet}
       </EmptyState>
+      {#if settings?.widgets.keto.enabled}
+        <div class="ln-keto"><KetoWidget meta={settings.widgets.keto} /></div>
+      {/if}
     {:else}
       {#if prefs.showQuick && (pinned.length || recent.length)}
         <section class="ln-quick" aria-label="Favorites and recently opened">
-          {#each [...pinned, ...recent] as a (a.id)}
-            <a class="ln-chip" data-app={a.id} href={a.launchUrl} target={a.openInNewTab ? '_blank' : undefined} rel={a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(a.id)}>
-              {@render logo(a, 22)}{a.name}{#if isPinned(a.id)}<Icon name="star" size={12} />{/if}
+          {#each [...pinned, ...recent] as a, i (a.id)}
+            <a class="ln-chip" style:--i={i} data-app={a.id} href={a.launchUrl} target={a.openInNewTab ? '_blank' : undefined} rel={a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(a.id)}>
+              <span class="ln-chip-logo">{@render logo(a, 48)}</span>
+              <span class="ln-chip-name">{a.name}</span>
+              {#if isPinned(a.id)}<span class="ln-chip-star" aria-label="Favorite"><Icon name="star" size={12} /></span>{/if}
             </a>
           {/each}
         </section>
@@ -292,7 +357,7 @@
               <li>
                 <span class="ln-put">{x.p.put}</span>
                 <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
-                <a data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 24)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
+                <a data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
               </li>
             {/each}
           </ul>
@@ -309,28 +374,27 @@
         </section>
       {/each}
 
-      {#if prefs.showAdmin && adminItems.length}
-        <section class="ln-admin">
-          <button type="button" class="ln-admin-toggle" aria-expanded={showAdmin} onclick={() => (showAdmin = !showAdmin)}>
-            <Icon name={showAdmin ? 'chevron-down' : 'chevron-right'} size={14} />
-            For the admin
-            <span>{adminItems.length} technical services{adminDown ? ` · ${adminDown} down` : ''}. You can ignore these.</span>
-          </button>
-          {#if showAdmin}
-            <div class="ln-tech">
-              {#each adminItems as x (x.a.id)}
-                {@const h = health[x.a.id]}
-                <a class="ln-tech-row" data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>
-                  {@render logo(x.a, 28)}
-                  <span class="ln-tech-name"><strong>{x.a.name}</strong><span>{x.a.description ?? ''}</span></span>
-                  <code>{host(x.a.launchUrl)}</code>
-                  <span class="ln-tech-h"><span class="ln-dot is-{h?.state ?? 'unknown'}"></span>{h?.state === 'down' ? (h.message ?? 'down') : h?.latencyMs != null ? `${h.latencyMs} ms` : 'not checked'}</span>
-                </a>
-              {/each}
-            </div>
-          {/if}
+      {#if showAdminShelf}
+        <section class="ln-shelf" aria-labelledby="ln-s-admin">
+          <h2 id="ln-s-admin">Infrastructure & admin</h2>
+          <div class="ln-cards">
+            {#each adminItems as x (x.a.id)}{@render card(x)}{/each}
+          </div>
         </section>
       {/if}
+
+      {#if !hasTogetherShelf && settings?.widgets.keto.enabled}
+        <div class="ln-keto"><KetoWidget meta={settings.widgets.keto} /></div>
+      {/if}
+
+      {#if !shelves.length && !showAdminShelf}
+        <EmptyState title="All apps are hidden" description="Turn apps back on in Customize, or search for any app above.">
+          {#snippet action()}
+            <Button icon="sliders" onclick={() => (customizing = true)}>Customize</Button>
+          {/snippet}
+        </EmptyState>
+      {/if}
+
 
       <footer class="ln-foot">Right-click anything to keep it at the top, open it in a new tab or change its icon. <button type="button" onclick={() => (customizing = true)}>Customize this page</button></footer>
     {/if}
@@ -344,7 +408,7 @@
       <div class="cz-walls">
         {#each WALLPAPERS as w (w.value)}
           <button type="button" class="cz-wall" class:is-on={prefs.wallpaper === w.value} aria-pressed={prefs.wallpaper === w.value} onclick={() => savePrefs({ wallpaper: w.value })}>
-            <span class="cz-thumb">{#if w.value !== 'none'}<WallpaperArt kind={w.value} />{/if}</span>
+            <span class="cz-thumb">{#if w.value !== 'none'}<WallpaperArt kind={w.value} thumb />{/if}</span>
             <span>{w.label}</span>
           </button>
         {/each}
@@ -360,7 +424,7 @@
 
     <section>
       <h3>Cards</h3>
-      <Segmented items={[{ value: 'comfortable', label: 'With descriptions' }, { value: 'compact', label: 'Compact' }]} value={prefs.compact ? 'compact' : 'comfortable'} onchange={(v) => savePrefs({ compact: v === 'compact' })} />
+      <Segmented items={[{ value: 'comfortable', label: 'With descriptions' }, { value: 'compact', label: 'Compact' }]} value={isCompact ? 'compact' : 'comfortable'} onchange={(v) => savePrefs({ compact: v === 'compact' })} />
     </section>
 
     <section class="cz-switches">
@@ -368,7 +432,7 @@
       <Switch label="How everything is doing" checked={prefs.showStatus} onchange={(v) => savePrefs({ showStatus: v })} />
       <Switch label="Favorites and recently opened" checked={prefs.showQuick} onchange={(v) => savePrefs({ showQuick: v })} />
       <Switch label="“Where does it go?”" checked={prefs.showWhere} onchange={(v) => savePrefs({ showWhere: v })} />
-      <Switch label="For the admin" checked={prefs.showAdmin} onchange={(v) => savePrefs({ showAdmin: v })} />
+      <Switch label="Infrastructure and admin tools" checked={prefs.showAdmin} onchange={(v) => savePrefs({ showAdmin: v })} />
     </section>
 
     <section class="cz-switches">
@@ -376,7 +440,7 @@
       <p class="cz-note">Hide what you never use. It stays reachable through the search.</p>
       {#each items as x (x.a.id)}
         <div class="cz-app">
-          {@render logo(x.a, 24)}
+          {@render logo(x.a, 30)}
           <span><strong>{x.a.name}</strong><em>{x.p.title}</em></span>
           <Switch label={`Show ${x.a.name}`} hideLabel checked={!prefs.hidden.includes(x.a.id)} onchange={(v) => toggleHidden(x.a.id, v)} />
         </div>
@@ -407,7 +471,7 @@
   .ln-head.has-banner::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.38)); }
   .ln-head.has-banner .ln-date, .ln-head.has-banner h1, .ln-head.has-banner .ln-status { color: white; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
   .ln-head.has-banner .ln-search { background: color-mix(in srgb, var(--bg-000) 92%, transparent); backdrop-filter: blur(12px); box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45); }
-  .ln-custom { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--bg-100); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; }
+  .ln-custom { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--bg-100); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; }
   .ln-head.has-banner .ln-custom { background: rgb(0 0 0 / 0.3); color: white; backdrop-filter: blur(8px); }
   .ln-custom:hover { color: var(--ink); }
   .ln-head.has-banner .ln-custom:hover { background: rgb(0 0 0 / 0.45); color: white; }
@@ -419,19 +483,22 @@
   .ln-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; }
   .ln-search input:focus { outline: none; }
   .ln-search input::-webkit-search-cancel-button { display: none; }
-  .ln-hint { font-size: 12px; white-space: nowrap; }
+  .ln-hint { font-size: 13px; white-space: nowrap; }
   .ln-status { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 14px; color: var(--ink-muted); }
   .ln-status.is-danger { color: var(--ink); }
 
-  .ln-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
-  .ln-dot.is-success, .ln-dot.is-up { background: var(--success); }
-  .ln-dot.is-danger, .ln-dot.is-down { background: var(--danger); }
-  .ln-dot.is-unknown, .ln-dot.is-disabled { background: var(--ink-subtle); }
+  .ln-bad { color: var(--warning); }
+  .ln-bad.is-down { color: var(--danger); }
 
-  .ln-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: -24px; }
-  .ln-chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 17px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font-size: 13px; text-decoration: none; }
-  .ln-chip :global(.icon) { color: var(--warning); }
-  .ln-chip:hover { box-shadow: inset 0 0 0 1px var(--ink-subtle); }
+  .ln-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: -16px; }
+  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 112px; padding: 16px 8px 12px; border-radius: 14px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
+  .ln-chip-logo { display: grid; place-items: center; transition: scale 200ms cubic-bezier(0.34, 1.5, 0.64, 1); }
+  .ln-chip:hover .ln-chip-logo { scale: 1.06; }
+  .ln-chip:active { scale: 0.97; }
+  .ln-chip-name { max-width: 100%; font-size: 14px; line-height: 18px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ln-chip-star { position: absolute; top: 8px; right: 8px; color: var(--warning); }
+  @keyframes ln-rise { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: none; } }
+  .ln-chip:hover { background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
   h2 { margin: 0; font-size: 17px; font-weight: 600; }
   .ln-sub { margin: 4px 0 14px; font-size: 14px; color: var(--ink-muted); }
@@ -444,37 +511,26 @@
   .ln-arrow { color: var(--ink-subtle); display: grid; place-items: center; }
   .ln-where a { display: inline-flex; align-items: center; gap: 10px; justify-self: start; padding: 4px 10px 4px 4px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500; }
   .ln-where a:hover { background: var(--bg-000); }
-  .ln-where a em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--ink-subtle); }
+  .ln-where a em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--ink-subtle); }
 
   .ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
   .ln-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; transition: box-shadow 120ms ease, background-color 120ms ease; }
   .ln-card:hover, .ln-card.is-active { background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--ink-subtle); }
-  .ln-card:focus-visible, .ln-chip:focus-visible, .ln-where a:focus-visible, .ln-tech-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ln-card:focus-visible, .ln-chip:focus-visible, .ln-where a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .ln-card.is-down { opacity: 0.75; }
   .ln-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .ln-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .ln-card-body strong { font-size: 16px; font-weight: 600; }
   .ln-what { font-size: 14px; color: var(--ink-muted); line-height: 1.4; }
-  .ln-via { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--ink-subtle); }
+  .ln-via { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--ink-subtle); }
   .ln-keto { margin-top: 28px; }
 
   .ln-icon { display: grid; place-items: center; flex: none; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
-  .ln-img { width: 100%; height: 100%; object-fit: cover; }
+  .ln-img { width: 60%; height: 60%; object-fit: contain; }
   .ln-letters { font-weight: 600; color: var(--ink-muted); }
 
-  .ln-admin { border-top: 1px solid var(--line); padding-top: 20px; }
-  .ln-admin-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
-  .ln-admin-toggle span { font-weight: 400; font-size: 13px; color: var(--ink-subtle); }
-  .ln-admin-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-  .ln-tech { display: flex; flex-direction: column; margin-top: 12px; }
-  .ln-tech-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 120px; align-items: center; gap: 14px; padding: 8px 10px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; }
-  .ln-tech-row:hover { background: var(--bg-100); }
-  .ln-tech-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-  .ln-tech-name strong { font-size: 14px; font-weight: 500; }
-  .ln-tech-name span { font-size: 13px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ln-tech-row code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-subtle); }
-  .ln-tech-h { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .ln-foot { padding-top: 16px; font-size: 12px; color: var(--ink-subtle); text-align: center; }
+  .ln-foot { padding-top: 16px; font-size: 13px; color: var(--ink-subtle); text-align: center; }
   .ln-foot button, .cz-link { padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
 
   .ln.is-compact .ln-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
@@ -503,7 +559,5 @@
     .ln { padding: 28px 16px 40px; gap: 32px; }
     .ln-where li { grid-template-columns: 1fr; gap: 4px; }
     .ln-arrow { display: none; }
-    .ln-tech-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
-    .ln-tech-row code { display: none; }
   }
 </style>

@@ -439,3 +439,108 @@ async fn catalog_overlay_resolves_relative_urls_flags_percent_encoding_and_colli
         "Internal App"
     );
 }
+
+#[tokio::test]
+async fn resolve_icon_fields_supports_bare_slugs_iconify_and_urls() {
+    let cfg = Config {
+        bookmarks: vec![
+            BookmarkConfig {
+                id: "bm-brand".to_string(),
+                name: "Proxmox".to_string(),
+                url: "https://pve.example.com".to_string(),
+                icon: Some("proxmox".to_string()),
+                ..BookmarkConfig::default()
+            },
+            BookmarkConfig {
+                id: "bm-iconify".to_string(),
+                name: "Server".to_string(),
+                url: "https://srv.example.com".to_string(),
+                icon: Some("i-lucide-server".to_string()),
+                ..BookmarkConfig::default()
+            },
+            BookmarkConfig {
+                id: "bm-fa".to_string(),
+                name: "FA".to_string(),
+                url: "https://fa.example.com".to_string(),
+                icon: Some("fa://fas fa-server".to_string()),
+                ..BookmarkConfig::default()
+            },
+            BookmarkConfig {
+                id: "bm-bad".to_string(),
+                name: "Bad".to_string(),
+                url: "https://bad.example.com".to_string(),
+                icon: Some("javascript:alert(1)".to_string()),
+                ..BookmarkConfig::default()
+            },
+        ],
+        ..Config::default()
+    };
+
+    let user = principal("u-1", "bob", "users", AuthMethod::Dev);
+    let merged = merge_portal_catalog(Vec::new(), &user, &cfg);
+
+    let brand = merged.apps.iter().find(|a| a.id == "bm-brand").unwrap();
+    assert_eq!(brand.icon_name.as_deref(), Some("proxmox"));
+    assert!(brand.icon_url.is_none());
+
+    let iconify = merged.apps.iter().find(|a| a.id == "bm-iconify").unwrap();
+    assert_eq!(iconify.icon_name.as_deref(), Some("i-lucide-server"));
+    assert!(iconify.icon_url.is_none());
+
+    let fa = merged.apps.iter().find(|a| a.id == "bm-fa").unwrap();
+    assert!(fa.icon_name.is_none());
+    assert!(fa.icon_url.is_none());
+
+    let bad = merged.apps.iter().find(|a| a.id == "bm-bad").unwrap();
+    assert!(bad.icon_name.is_none());
+    assert!(bad.icon_url.is_none());
+}
+
+#[tokio::test]
+async fn trusted_proxy_missing_user_is_forbidden_and_bad_service_token_is_api_status() {
+    let mock_ak = Router::new()
+        .route(
+            "/api/v3/core/users/",
+            get(|Query(q): Query<UsersQuery>| async move {
+                if q.username.as_deref() == Some("known") {
+                    Json(json!({ "results": [{ "pk": 42, "username": "known" }] }))
+                } else {
+                    Json(json!({ "results": [] }))
+                }
+            }),
+        )
+        .route(
+            "/api/v3/core/applications/",
+            get(|| async { (StatusCode::UNAUTHORIZED, "invalid service token") }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_ak).await;
+    });
+
+    let mut cfg = Config::default();
+    cfg.authentik.internal_url = format!("http://{addr}");
+    cfg.authentik.api_token = Some("bad-service-token".to_string());
+
+    let client = AuthentikClient::new(5000).unwrap();
+
+    let missing_user = principal("u-missing", "ghost", "users", AuthMethod::ForwardAuth);
+    let err = client
+        .fetch_user_applications(&missing_user, None, &cfg, false)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AuthentikError::Forbidden(_)), "got {err:?}");
+
+    let known_user = principal("u-known", "known", "users", AuthMethod::ForwardAuth);
+    let err = client
+        .fetch_user_applications(&known_user, None, &cfg, false)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, AuthentikError::ApiStatus { status: 401, .. }),
+        "got {err:?}"
+    );
+
+    handle.abort();
+}
