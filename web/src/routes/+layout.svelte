@@ -66,7 +66,7 @@
     ...(session.user && session.user.method !== 'dev' ? [{ separator: true }, { label: 'Sign out', onSelect: () => void session.logout() }] : [])
   ]);
 
-  // Arrows or WASD move, E or Enter presses, Q closes or goes back.
+  // Arrows move focus between controls, Enter presses (W A S D / E / Q stay letters on a desk).
   $effect(() => installKeyNav({ onQuit: () => { if (location.pathname !== '/') history.back(); } }));
 
   // Pages rise in softly instead of popping (kit motion helper).
