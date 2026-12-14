@@ -22,6 +22,7 @@
     Switch
   } from '@aelytud/kronos-ui';
   import WallpaperArt from '$lib/components/WallpaperArt.svelte';
+  import AppLogo, { logoCandidates } from '$lib/components/AppLogo.svelte';
   import { pictureToDataUrl, prefs, resetPrefs, savePrefs, type Wallpaper } from '$lib/prefs.svelte.js';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
   import { redirectToLogin } from '$lib/api/client.js';
@@ -76,14 +77,7 @@
       return {};
     }
   }
-  let failedIcons = $state<Record<string, boolean>>({});
-  $effect(() => {
-    void portal?.refreshedAt;
-    failedIcons = {};
-  });
-  function markIconFailed(id: string): void {
-    failedIcons = { ...failedIcons, [id]: true };
-  }
+
   function autoIcon(a: PortalApp): BrandIcon | null {
     return resolveBrandIcon(a);
   }
@@ -177,10 +171,21 @@
     }
   }
 
-  function launch(a: PortalApp, newTab = false): void {
+  /** Apps open in a new tab unless this person chose "same tab" in Customize. */
+  const newTab = $derived(prefs.openIn !== 'same');
+  const linkTarget = $derived(newTab ? '_blank' : undefined);
+  const linkRel = $derived(newTab ? 'noopener noreferrer' : undefined);
+
+  function launch(a: PortalApp, forceNew = false, forceSame = false): void {
     recordLaunch(a.id);
-    if (newTab || a.openInNewTab) window.open(a.launchUrl, '_blank', 'noopener,noreferrer');
+    if (!forceSame && (forceNew || newTab)) window.open(a.launchUrl, '_blank', 'noopener,noreferrer');
     else window.location.href = a.launchUrl;
+  }
+
+  function star(a: PortalApp): void {
+    const was = isPinned(a.id);
+    togglePin(a.id);
+    pushToast({ title: was ? `${a.name} removed from favorites` : `${a.name} added to favorites`, tone: was ? 'info' : 'success' });
   }
 
   $effect(() => {
@@ -214,11 +219,10 @@
     if (!a) return [];
     return [
       { heading: a.name },
-      { label: 'Open', onSelect: () => launch(a) },
-      { label: 'Open in new tab', onSelect: () => launch(a, true) },
+      newTab ? { label: 'Open in this tab', onSelect: () => launch(a, false, true) } : { label: 'Open in new tab', onSelect: () => launch(a, true) },
       { label: 'Copy link', hint: host(a.launchUrl), onSelect: () => void navigator.clipboard?.writeText(a.launchUrl).then(() => pushToast({ title: 'Link copied' })) },
       { separator: true },
-      { label: isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites', onSelect: () => togglePin(a.id) },
+      { label: isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites', onSelect: () => star(a) },
       { label: 'Change icon…', onSelect: () => openIconPicker(a) }
     ];
   }
@@ -255,21 +259,27 @@
   <span class="ln-icon" style:width="{px}px" style:height="{px}px" style:border-radius="{Math.round(px * 0.27)}px">
     {#if customChoice}
       <BrandMark icon={customChoice} size={Math.round(px * 0.5)} />
-    {:else if a.iconUrl && !failedIcons[a.id]}
-      <img class="ln-img" src={iconUrlForTheme(a.iconUrl, iconTheme)} alt="" onerror={() => markIconFailed(a.id)} />
-    {:else if icon}
-      <BrandMark {icon} size={Math.round(px * 0.5)} />
-    {:else if uiIcon}
-      <Icon name={uiIcon} size={Math.round(px * 0.5)} />
     {:else}
-      <span class="ln-letters" style:font-size="{Math.round(px * 0.34)}px">{a.name.slice(0, 2)}</span>
+      <AppLogo sources={logoCandidates(a, icon?.slug, a.iconUrl ? iconUrlForTheme(a.iconUrl, iconTheme) : null)} size={Math.round(px * 0.62)}>
+        {#snippet fallback()}
+          {#if icon}
+            <BrandMark {icon} size={Math.round(px * 0.5)} />
+          {:else if uiIcon}
+            <Icon name={uiIcon} size={Math.round(px * 0.5)} />
+          {:else}
+            <span class="ln-letters" style:font-size="{Math.round(px * 0.34)}px">{a.name.slice(0, 2)}</span>
+          {/if}
+        {/snippet}
+      </AppLogo>
     {/if}
   </span>
 {/snippet}
 
 {#snippet card(x: { a: PortalApp; p: Purpose }, active = false)}
   {@const st = health[x.a.id]?.state}
-  <a class="ln-card" class:is-active={active} class:is-down={st === 'down'} data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>
+  {@const fav = isPinned(x.a.id)}
+  <div class="ln-card-wrap" data-app={x.a.id}>
+  <a class="ln-card" class:is-active={active} class:is-down={st === 'down'} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>
     {@render logo(x.a, 44)}
     <span class="ln-card-body">
       <span class="ln-card-title">
@@ -284,6 +294,22 @@
       </span>
     </span>
   </a>
+  <button type="button" class="ln-star" class:is-on={fav} aria-pressed={fav} aria-label={fav ? `Remove ${x.a.name} from favorites` : `Add ${x.a.name} to favorites`} title={fav ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(x.a)}>
+    <Icon name="star" size={16} />
+  </button>
+  </div>
+{/snippet}
+
+{#snippet chip(a: PortalApp, i: number)}
+  <div class="ln-chip-wrap" style:--i={i} data-app={a.id}>
+    <a class="ln-chip" href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
+      <span class="ln-chip-logo">{@render logo(a, 48)}</span>
+      <span class="ln-chip-name">{a.name}</span>
+    </a>
+    <button type="button" class="ln-star is-chip" class:is-on={isPinned(a.id)} aria-pressed={isPinned(a.id)} aria-label={isPinned(a.id) ? `Remove ${a.name} from favorites` : `Add ${a.name} to favorites`} title={isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(a)}>
+      <Icon name="star" size={13} />
+    </button>
+  </div>
 {/snippet}
 
 <ContextMenu itemsFor={menuFor}>
@@ -336,18 +362,28 @@
         <div class="ln-keto"><KetoWidget meta={settings.widgets.keto} /></div>
       {/if}
     {:else}
-      {#if prefs.showQuick && (pinned.length || recent.length)}
+      {#if prefs.showQuick}
         <section class="ln-quick" aria-label="Favorites and recently opened">
-          {#each [...pinned, ...recent] as a, i (a.id)}
-            <a class="ln-chip" style:--i={i} data-app={a.id} href={a.launchUrl} target={a.openInNewTab ? '_blank' : undefined} rel={a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(a.id)}>
-              <span class="ln-chip-logo">{@render logo(a, 48)}</span>
-              <span class="ln-chip-name">{a.name}</span>
-              {#if isPinned(a.id)}<span class="ln-chip-star" aria-label="Favorite"><Icon name="star" size={12} /></span>{/if}
-            </a>
-          {/each}
+          {#if pinned.length}
+            <div class="ln-row">
+              <h2 class="ln-row-title"><Icon name="star" size={14} />Favorites</h2>
+              <div class="ln-chips">
+                {#each pinned as a, i (a.id)}{@render chip(a, i)}{/each}
+              </div>
+            </div>
+          {:else}
+            <p class="ln-fav-hint"><Icon name="star" size={14} />Tap the star on any app to keep it up here.</p>
+          {/if}
+          {#if recent.length}
+            <div class="ln-row">
+              <h2 class="ln-row-title"><Icon name="clock" size={14} />Recently opened</h2>
+              <div class="ln-chips">
+                {#each recent as a, i (a.id)}{@render chip(a, pinned.length + i)}{/each}
+              </div>
+            </div>
+          {/if}
         </section>
       {/if}
-
       {#if prefs.showWhere && places.length > 1}
         <section class="ln-where" aria-labelledby="ln-where">
           <h2 id="ln-where">Where does it go?</h2>
@@ -357,7 +393,7 @@
               <li>
                 <span class="ln-put">{x.p.put}</span>
                 <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
-                <a data-app={x.a.id} href={x.a.launchUrl} target={x.a.openInNewTab ? '_blank' : undefined} rel={x.a.openInNewTab ? 'noopener noreferrer' : undefined} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
+                <a data-app={x.a.id} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
               </li>
             {/each}
           </ul>
@@ -396,7 +432,7 @@
       {/if}
 
 
-      <footer class="ln-foot">Right-click anything to keep it at the top, open it in a new tab or change its icon. <button type="button" onclick={() => (customizing = true)}>Customize this page</button></footer>
+      <footer class="ln-foot">Star an app to keep it at the top. Right-click for more, like copying the link or changing the icon. <button type="button" onclick={() => (customizing = true)}>Customize this page</button></footer>
     {/if}
   </div>
 </ContextMenu>
@@ -420,6 +456,11 @@
       </div>
       {#if prefs.customImage && prefs.wallpaper === 'custom'}<button type="button" class="cz-link" onclick={() => savePrefs({ customImage: null, wallpaper: 'meadow' })}>Remove your picture</button>{/if}
       {#if pictureError}<p class="cz-err">{pictureError}</p>{/if}
+    </section>
+
+    <section>
+      <h3>Open apps</h3>
+      <Segmented items={[{ value: 'new', label: 'In a new tab' }, { value: 'same', label: 'In this tab' }]} value={prefs.openIn} onchange={(v) => savePrefs({ openIn: v === 'same' ? 'same' : 'new' })} />
     </section>
 
     <section>
@@ -490,13 +531,28 @@
   .ln-bad { color: var(--warning); }
   .ln-bad.is-down { color: var(--danger); }
 
-  .ln-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: -16px; }
-  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 112px; padding: 16px 8px 12px; border-radius: 14px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
+  .ln-quick { display: flex; flex-direction: column; gap: 20px; margin-top: -16px; }
+  .ln-row { display: flex; flex-direction: column; gap: 10px; }
+  .ln-row-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+  .ln-chips { display: flex; flex-wrap: wrap; gap: 12px; }
+  .ln-fav-hint { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; color: var(--ink-muted); align-self: center; }
+  .ln-chip-wrap { position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
+  .ln-card-wrap { position: relative; display: flex; min-width: 0; }
+  .ln-card-wrap > .ln-card { flex: 1; min-width: 0; padding-right: 44px; }
+  .ln-star { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-subtle); cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease, scale 160ms cubic-bezier(0.34, 1.5, 0.64, 1); }
+  .ln-star.is-chip { top: 4px; right: 4px; width: 26px; height: 26px; }
+  .ln-card-wrap:hover .ln-star, .ln-chip-wrap:hover .ln-star, .ln-star:focus-visible, .ln-star.is-on { opacity: 1; }
+  .ln-star:hover { background: var(--hover); color: var(--ink); }
+  .ln-star.is-on { color: var(--warning); }
+  .ln-star.is-on :global(svg) { fill: currentColor; }
+  .ln-star:active { scale: 0.86; }
+  .ln-star:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  @media (hover: none) { .ln-star { opacity: 1; } }
+  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 112px; padding: 16px 8px 12px; border-radius: 14px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .ln-chip-logo { display: grid; place-items: center; transition: scale 200ms cubic-bezier(0.34, 1.5, 0.64, 1); }
   .ln-chip:hover .ln-chip-logo { scale: 1.06; }
   .ln-chip:active { scale: 0.97; }
   .ln-chip-name { max-width: 100%; font-size: 14px; line-height: 18px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ln-chip-star { position: absolute; top: 8px; right: 8px; color: var(--warning); }
   @keyframes ln-rise { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: none; } }
   .ln-chip:hover { background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
@@ -526,7 +582,6 @@
   .ln-keto { margin-top: 28px; }
 
   .ln-icon { display: grid; place-items: center; flex: none; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
-  .ln-img { width: 60%; height: 60%; object-fit: contain; }
   .ln-letters { font-weight: 600; color: var(--ink-muted); }
 
 

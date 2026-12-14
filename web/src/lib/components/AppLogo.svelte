@@ -1,0 +1,87 @@
+<script lang="ts" module>
+  /** Picture addresses that failed once; every other tile skips them for this visit. */
+  const failed = new Set<string>();
+
+  /** "Home Assistant" -> "home-assistant", the naming of the dashboard-icons set. */
+  const kebab = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+  /**
+   * Full-colour logos of self-hosted apps (homarr-labs/dashboard-icons, Apache-2.0), loaded from
+   * jsDelivr: GitLab, Immich, Jellyfin and some 2000 others look like themselves, not like a
+   * one-colour silhouette.
+   */
+  export function dashboardIcon(name: string): string {
+    return `https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/${name}.svg`;
+  }
+
+  /** The app's own favicon, the last picture to try before a drawn mark. */
+  export function faviconOf(url: string): string | null {
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' || u.protocol === 'http:' ? `${u.origin}/favicon.ico` : null;
+    } catch {
+      return null;
+    }
+  }
+
+  export function logoCandidates(app: { name: string; slug: string; launchUrl: string; iconName: string | null }, brandSlug?: string | null, iconUrl?: string | null): string[] {
+    const names = [app.iconName && !app.iconName.includes(':') ? kebab(app.iconName) : '', kebab(app.name), kebab(app.slug), brandSlug ?? ''].filter(Boolean);
+    const list = [iconUrl ?? '', ...[...new Set(names)].map(dashboardIcon), faviconOf(app.launchUrl) ?? ''];
+    return list.filter((u) => u && !failed.has(u));
+  }
+</script>
+
+<script lang="ts">
+  /*
+   * An app's logo, best picture first: the icon set in Authentik, the app's full-colour logo from
+   * the dashboard-icons set, the app's favicon; then the drawn fallback (`fallback` snippet).
+   */
+  import type { Snippet } from 'svelte';
+
+  interface Props {
+    /** Addresses to try in order (see `logoCandidates`). */
+    sources: string[];
+    /** Size of the picture in px. */
+    size: number;
+    /** Drawn when no picture loads. */
+    fallback: Snippet;
+  }
+
+  let { sources, size, fallback }: Props = $props();
+  // Failed pictures go into ailed, so the list only ever moves forward; the first entry not
+  // known to fail is the one to show.
+  let tried = $state(0);
+  const src = $derived.by(() => {
+    void tried;
+    return sources.find((u) => !failed.has(u));
+  });
+
+  function fail(): void {
+    if (src) failed.add(src);
+    tried++;
+  }
+
+  /** Favicons are often 16 px tiles on white; a tiny one reads better as the drawn mark. */
+  function check(e: Event): void {
+    const img = e.currentTarget as HTMLImageElement;
+    if (src?.endsWith('/favicon.ico') && img.naturalWidth > 0 && img.naturalWidth < 24) fail();
+  }
+</script>
+
+{#if src}
+  <img class="al-logo" {src} alt="" width={size} height={size} referrerpolicy="no-referrer" onerror={fail} onload={check} />
+{:else}
+  {@render fallback()}
+{/if}
+
+<style>
+  .al-logo {
+    display: block;
+    object-fit: contain;
+  }
+</style>

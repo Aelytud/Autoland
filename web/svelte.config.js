@@ -13,7 +13,8 @@ const config = {
         'default-src': ['self'],
         'script-src': ['self'],
         'style-src': ['self', 'unsafe-inline'],
-        'img-src': ['self', 'data:', 'blob:'],
+        // App logos: the dashboard-icons set on jsDelivr, and each app's own favicon (any host).
+        'img-src': ['self', 'data:', 'blob:', 'https:'],
         'font-src': ['self', 'data:'],
         // https:/http: for widgets.keto.mode = browser_direct (cross-origin fetch to public or LAN Keto).
         'connect-src': ['self', 'https:', 'http:'],

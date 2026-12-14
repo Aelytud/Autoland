@@ -14,10 +14,12 @@ export interface Prefs {
   /** Explicit user density override; `null` follows `settings.portal.defaultDensity`. */
   compact: boolean | null;
   hidden: string[];
+  /** Where apps open: a new tab (default) or this one. */
+  openIn: 'new' | 'same';
 }
 
 const KEY = 'autoland:prefs';
-const DEFAULTS: Prefs = { wallpaper: 'meadow', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: null, hidden: [] };
+const DEFAULTS: Prefs = { wallpaper: 'meadow', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: null, hidden: [], openIn: 'new' };
 
 function read(): Prefs {
   try {
@@ -26,7 +28,8 @@ function read(): Prefs {
       ...DEFAULTS,
       ...parsed,
       compact: typeof parsed.compact === 'boolean' ? parsed.compact : null,
-      hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((h): h is string => typeof h === 'string') : []
+      hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((h): h is string => typeof h === 'string') : [],
+      openIn: parsed.openIn === 'same' ? 'same' : 'new'
     };
   } catch {
     return { ...DEFAULTS };

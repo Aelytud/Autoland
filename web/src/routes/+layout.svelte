@@ -30,6 +30,14 @@
   const settings = $derived(getSettings());
   const dark = $derived(getKronosTheme() !== 'light');
 
+  /** The name stays Autoland; the domain behind it says whose homelab this is (autoland.example.com -> example.com). */
+  const domain = $derived.by(() => {
+    const host = page.url.hostname;
+    if (!host || host === 'localhost' || /^[\d.]+$|:/.test(host)) return host;
+    const parts = host.split('.');
+    return parts.length > 2 ? parts.slice(1).join('.') : host;
+  });
+
   $effect(() => {
     initKronosTheme();
   });
@@ -66,7 +74,7 @@
 </script>
 
 <svelte:head>
-  <title>{settings?.portal.title || 'Autoland'}</title>
+  <title>{domain ? `Autoland · ${domain}` : 'Autoland'}</title>
 </svelte:head>
 
 {#if onLogin}
@@ -77,7 +85,8 @@
       <header class="al-top">
         <a class="al-brand" href="/">
           <img src="/logo.svg" alt="" width="32" height="32" />
-          <span>{settings?.portal.title || 'Autoland'}</span>
+          <span>Autoland</span>
+          {#if domain}<span class="al-domain">{domain}</span>{/if}
         </a>
         <div class="al-top-right">
           <button type="button" class="al-icon-btn" aria-label={dark ? 'Use light theme' : 'Use dark theme'} title={dark ? 'Light theme' : 'Dark theme'} onclick={() => toggleLightDark()}>
@@ -112,6 +121,8 @@
   .al-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
   .al-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
   .al-brand img { border-radius: 6px; }
+  .al-domain { margin-left: -4px; font-weight: 400; color: var(--ink-subtle); }
+  .al-domain::before { content: '·'; margin-right: 8px; color: var(--ink-subtle); }
   .al-top-right { display: flex; align-items: center; gap: 6px; }
   .al-icon-btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-muted); cursor: pointer; }
   .al-icon-btn:hover { background: var(--bg-200); color: var(--ink); }

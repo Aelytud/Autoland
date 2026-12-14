@@ -3,4 +3,4 @@
   import { session } from '$lib/state/session.svelte.js';
 </script>
 
-<LoginPage {session} appName="Autoland" />
+<LoginPage {session} appName="Autoland" logo="/logo.svg" art="orbit" tagline="Every app in the homelab, in one place." />
