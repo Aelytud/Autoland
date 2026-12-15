@@ -103,6 +103,21 @@
   }
 
   // --- Purposes: what each app is for, in plain words -----------------------------------------
+  /** Admins know their tools by name: those keep it as headline, everyday apps say what they are for. */
+  function headline(a: PortalApp, p: Purpose): string {
+    return p.kind === 'admin' ? a.name : p.title;
+  }
+  /** The small line under a card: the product's name when the headline is a purpose, and where it lives. */
+  function via(a: PortalApp, title: string): string {
+    let host = '';
+    try {
+      host = new URL(a.launchUrl, location.href).hostname;
+    } catch {
+      /* not a URL */
+    }
+    const parts = [title.toLowerCase() !== a.name.toLowerCase() ? a.name : null, a.publisher && a.publisher.toLowerCase() !== a.name.toLowerCase() ? a.publisher : null, host || null];
+    return parts.filter(Boolean).join(' · ');
+  }
   const items = $derived(apps.map((a) => ({ a, p: purposeOf(a, autoIcon(a)?.slug) })));
   const visible = $derived(items.filter((x) => !prefs.hidden.includes(x.a.id)));
   const everyday = $derived(visible.filter((x) => x.p.kind !== 'admin'));
@@ -284,14 +299,14 @@
     {@render logo(x.a, 44)}
     <span class="ln-card-body">
       <span class="ln-card-title">
-        <strong>{x.p.title}</strong>
+        <strong>{headline(x.a, x.p)}</strong>
         {#if x.a.badge}<Badge tone="neutral">{x.a.badge}</Badge>{/if}
       </span>
       {#if x.p.what}<span class="ln-what">{x.p.what}</span>{/if}
       <span class="ln-via">
         {#if st === 'down'}<span class="ln-bad is-down">Not working right now</span> · {x.a.name}
         {:else if st === 'degraded'}<span class="ln-bad">Slow right now</span> · {x.a.name}
-        {:else}Opens {x.a.name}{/if}{#if x.a.publisher && x.a.publisher.toLowerCase() !== x.a.name.toLowerCase()} · {x.a.publisher}{/if}
+        {:else}{via(x.a, headline(x.a, x.p))}{/if}
       </span>
     </span>
   </a>
@@ -395,7 +410,7 @@
               <li>
                 <span class="ln-put">{x.p.put}</span>
                 <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
-                <a data-app={x.a.id} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{x.p.title}</span><em>{x.a.name}</em></a>
+                <a data-app={x.a.id} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{headline(x.a, x.p)}</span>{#if headline(x.a, x.p) !== x.a.name}<em>{x.a.name}</em>{/if}</a>
               </li>
             {/each}
           </ul>
@@ -484,7 +499,7 @@
       {#each items as x (x.a.id)}
         <div class="cz-app">
           {@render logo(x.a, 30)}
-          <span><strong>{x.a.name}</strong><em>{x.p.title}</em></span>
+          <span><strong>{x.a.name}</strong>{#if x.p.title !== x.a.name}<em>{x.p.title}</em>{/if}</span>
           <Switch label={`Show ${x.a.name}`} hideLabel checked={!prefs.hidden.includes(x.a.id)} onchange={(v) => toggleHidden(x.a.id, v)} />
         </div>
       {/each}

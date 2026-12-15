@@ -32,7 +32,38 @@ const KNOWN: Record<string, Purpose> = {
   homemanager: { kind: 'home', title: 'Lights and heating', what: 'Switch lights, set the heating and see how much power the house uses.', words: ['licht', 'light', 'lights', 'heizung', 'heating', 'strom', 'energy', 'energie', 'smart home'] },
   homeassistant: { kind: 'home', title: 'Lights and heating', what: 'Switch lights, set the heating and see what the house is doing.', words: ['licht', 'light', 'heizung', 'heating', 'smart home'] },
   halcyon: { kind: 'together', title: 'Play games together', what: 'Wake up the Minecraft or Valheim server and see who is online.', words: ['games', 'spiele', 'spielen', 'play', 'minecraft', 'valheim', 'server', 'zocken'] },
-  keto: { kind: 'together', title: 'A computer in your browser', what: 'Open a clean browser or a whole desktop in a tab, from anywhere.', words: ['desktop', 'browser', 'computer', 'rechner', 'workspace', 'remote'] }
+  keto: { kind: 'together', title: 'A computer in your browser', what: 'Open a clean browser or a whole desktop in a tab, from anywhere.', words: ['desktop', 'browser', 'computer', 'rechner', 'workspace', 'remote'] },
+  seafile: { kind: 'keep', title: 'Store and sync files', what: 'Your own cloud drive. Folders stay in sync on every computer, and a link shares them.', put: 'Documents, projects and anything to share', words: ['files', 'dateien', 'drive', 'cloud', 'sync', 'upload', 'share', 'teilen', 'ordner', 'folder'] },
+  matrix: { kind: 'together', title: 'Chat with family and friends', what: 'Private messages and group chats, encrypted end to end. Use the Element app on the phone.', words: ['chat', 'messages', 'nachrichten', 'schreiben', 'element', 'gruppe', 'group', 'call', 'anruf'] },
+  element: { kind: 'together', title: 'Chat with family and friends', what: 'Private messages and group chats, encrypted end to end. Use the Element app on the phone.', words: ['chat', 'messages', 'nachrichten', 'matrix', 'gruppe', 'group'] },
+  aiostreams: { kind: 'watch', title: 'Sources for Stremio', what: 'Gathers the streams of all your Stremio add-ons into one sorted list.', words: ['stremio', 'streams', 'addon', 'film', 'movie', 'serie'] },
+  jellyseerr: { kind: 'watch', title: 'Ask for a film or series', what: 'Search for a title and request it; it shows up in the library once it is there.', words: ['request', 'wunsch', 'film', 'movie', 'serie'] },
+  overseerr: { kind: 'watch', title: 'Ask for a film or series', what: 'Search for a title and request it; it shows up in the library once it is there.', words: ['request', 'wunsch', 'film', 'movie', 'serie'] },
+  netbird: { kind: 'more', title: 'Reach home from anywhere', what: 'Connects your laptop and phone to the home network over a private VPN.', words: ['vpn', 'remote', 'unterwegs', 'away', 'network', 'netzwerk', 'zugang', 'access'] },
+  ntfy: { kind: 'more', title: 'Notifications on your phone', what: 'Servers, scripts and the house send their alerts here, and the ntfy app pushes them to you.', words: ['notify', 'notification', 'push', 'benachrichtigung', 'alert', 'phone', 'handy'] },
+  autoland: { kind: 'more', title: 'This start page', what: 'Every app you may use in one place. Star the ones you use most.', words: ['start', 'portal', 'apps', 'launcher'] },
+  gitlab: { kind: 'admin', title: 'Code and pipelines', what: 'Repositories, merge requests, CI pipelines and the container registry.', words: ['git', 'code', 'repo', 'ci', 'pipeline', 'registry'] },
+  forgejo: { kind: 'admin', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
+  gitea: { kind: 'admin', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
+  grafana: { kind: 'admin', title: 'Dashboards and alerts', what: 'Graphs for every server and service, and the alerts when something breaks.', words: ['metrics', 'monitoring', 'dashboard', 'graph', 'alert', 'logs'] },
+  prometheus: { kind: 'admin', title: 'Raw metrics', what: 'The numbers behind the dashboards, queried directly.', words: ['metrics', 'monitoring', 'query'] },
+  uptimekuma: { kind: 'admin', title: 'Is everything up?', what: 'Checks every service around the clock and shows what went down and when.', words: ['uptime', 'status', 'monitoring', 'down'] },
+  headlamp: { kind: 'admin', title: 'Manage the cluster', what: 'What runs in Kubernetes: workloads, logs, events, and changes to them.', words: ['kubernetes', 'k8s', 'cluster', 'pods', 'logs'] },
+  kubernetes: { kind: 'admin', title: 'Manage the cluster', what: 'What runs in Kubernetes: workloads, logs, events, and changes to them.', words: ['kubernetes', 'k8s', 'cluster', 'pods'] },
+  hubble: { kind: 'admin', title: 'Network traffic', what: 'A live map of which service talks to which inside the cluster, and what gets dropped.', words: ['network', 'netzwerk', 'traffic', 'cilium', 'flows'] },
+  cilium: { kind: 'admin', title: 'Network traffic', what: 'A live map of which service talks to which inside the cluster, and what gets dropped.', words: ['network', 'traffic', 'hubble'] },
+  authentik: { kind: 'admin', title: 'Users and sign-in', what: 'Accounts, groups, and who may open which app.', words: ['users', 'benutzer', 'login', 'sso', 'groups', 'gruppen', 'password'] },
+  longhorn: { kind: 'admin', title: 'Disks and backups', what: 'The volumes of the cluster, their copies and their backups.', words: ['storage', 'volume', 'disk', 'backup', 'speicher'] },
+  proxmox: { kind: 'admin', title: 'Virtual machines', what: 'The hosts below the cluster, their VMs and containers.', words: ['vm', 'host', 'hypervisor', 'container', 'lxc'] },
+  truenas: { kind: 'admin', title: 'Storage server', what: 'Pools, shares and snapshots of the NAS.', words: ['nas', 'storage', 'share', 'zfs'] },
+  portainer: { kind: 'admin', title: 'Containers', what: 'Start, stop and inspect Docker containers.', words: ['docker', 'container'] },
+  traefik: { kind: 'admin', title: 'Routes and certificates', what: 'Which address leads to which service, and its certificates.', words: ['proxy', 'routes', 'tls', 'ingress'] },
+  argocd: { kind: 'admin', title: 'Deployments from git', what: 'What git says should run, and whether the cluster matches.', words: ['gitops', 'deploy'] },
+  pihole: { kind: 'admin', title: 'Ad blocking and DNS', what: 'Blocks ads for the whole network and answers its name lookups.', words: ['dns', 'ads', 'werbung'] },
+  adguard: { kind: 'admin', title: 'Ad blocking and DNS', what: 'Blocks ads for the whole network and answers its name lookups.', words: ['dns', 'ads', 'werbung'] },
+  opnsense: { kind: 'admin', title: 'Firewall and router', what: 'Rules, VPNs and the internet connection.', words: ['firewall', 'router', 'network'] },
+  pfsense: { kind: 'admin', title: 'Firewall and router', what: 'Rules, VPNs and the internet connection.', words: ['firewall', 'router', 'network'] },
+  unifi: { kind: 'admin', title: 'Network devices', what: 'Switches, access points and who is connected.', words: ['wifi', 'wlan', 'network', 'switch'] }
 };
 
 const ADMIN_SLUGS = new Set(['proxmox', 'grafana', 'authentik', 'longhorn', 'cloudflare', 'forgejo', 'gitea', 'github', 'gitlab', 'opnsense', 'pfsense', 'portainer', 'traefik', 'prometheus', 'uptimekuma', 'pihole', 'adguard', 'kubernetes', 'argocd', 'truenas', 'unraid']);
@@ -53,7 +84,8 @@ export function purposeOf(a: PortalApp, brandSlug?: string | null): Purpose {
   const hit = KNOWN[key(brandSlug)] ?? KNOWN[key(a.name)] ?? KNOWN[key(a.slug)];
   if (hit) return hit;
   const admin = ADMIN_SLUGS.has(key(brandSlug)) || ADMIN_SLUGS.has(key(a.name)) || a.tags.some((t) => ADMIN_TAGS.has(t.toLowerCase())) || /^(infra|admin|ops)/i.test(a.group);
-  return { kind: admin ? 'admin' : 'more', title: a.description || a.name, what: '', words: [] };
+  // Unknown app: its name, and the description from Authentik as the sentence under it.
+  return { kind: admin ? 'admin' : 'more', title: a.name, what: a.description ?? '', words: [] };
 }
 
 /** How well a purpose and app answer a search; -1 when not at all. Lower is better. */
