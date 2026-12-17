@@ -66,7 +66,7 @@
   const health = $derived(portal?.health ?? {});
   const byId = $derived(new Map(apps.map((a) => [a.id, a])));
   const pinned = $derived(pinnedIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a)));
-  const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 4));
+  const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 5));
 
   // --- Icons: the pack guesses from name and address; a choice made here wins -----------------
   const ICON_KEY = 'autoland:icons';
@@ -331,7 +331,7 @@
 {#snippet chip(a: PortalApp, i: number)}
   <div class="ln-chip-wrap" data-key-scope style:--i={i} data-app={a.id}>
     <a class="ln-chip" title={a.name} href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
-      <span class="ln-chip-logo">{@render logo(a, 48)}</span>
+      <span class="ln-chip-logo">{@render logo(a, 60)}</span>
       <span class="ln-chip-name">{a.name}</span>
     </a>
     <button type="button" class="ln-star is-chip" aria-keyshortcuts="F" class:is-on={isPinned(a.id)} aria-pressed={isPinned(a.id)} aria-label={isPinned(a.id) ? `Remove ${a.name} from favorites` : `Add ${a.name} to favorites`} title={isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(a)}>
@@ -562,12 +562,12 @@
   .ln-bad { color: var(--warning); }
   .ln-bad.is-down { color: var(--danger); }
 
-  .ln-quick { display: flex; flex-direction: column; gap: 24px; width: min(100%, 620px); margin: 0 auto; }
+  .ln-quick { display: flex; flex-direction: column; gap: 24px; width: min(100%, 928px); margin: 0 auto; }
   .ln-row { display: flex; align-items: center; flex-direction: column; gap: 10px; }
   .ln-row-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .ln-chips { display: flex; width: 100%; justify-content: center; flex-wrap: wrap; gap: 12px; }
   .ln-fav-hint { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; color: var(--ink-muted); align-self: center; }
-  .ln-chip-wrap { width: min(144px, calc(50% - 6px)); min-width: 0; position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
+  .ln-chip-wrap { width: min(176px, calc(50% - 6px)); min-width: 0; position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
   .ln-card-wrap { position: relative; display: flex; min-width: 0; }
   .ln-card-wrap > .ln-card { flex: 1; min-width: 0; padding-right: 44px; }
   .ln-star { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-subtle); cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease, scale 160ms cubic-bezier(0.34, 1.5, 0.64, 1); }
@@ -579,11 +579,11 @@
   .ln-star:active { scale: 0.86; }
   .ln-star:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   @media (hover: none) { .ln-star { opacity: 1; } }
-  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 18px 12px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 23px 12px 18px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .ln-chip-logo { display: grid; place-items: center; transition: scale 200ms cubic-bezier(0.34, 1.5, 0.64, 1); }
   .ln-chip:hover .ln-chip-logo { scale: 1.06; }
   .ln-chip:active { scale: 0.97; }
-  .ln-chip-name { max-width: 100%; font-size: 14px; line-height: 18px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ln-chip-name { max-width: 100%; font-size: 15px; line-height: 18px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @keyframes ln-rise { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: none; } }
   .ln-chip:hover { background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
