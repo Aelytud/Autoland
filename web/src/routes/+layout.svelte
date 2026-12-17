@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onNavigate } from '$app/navigation';
-  import { installKeyNav, pageTransition } from '@aelytud/kronos-ui';
+  import { keyboardActions, installKeyNav, pageTransition } from '@aelytud/kronos-ui';
   import '../app.css';
   import { untrack, type Snippet } from 'svelte';
   import { page } from '$app/state';
@@ -67,8 +67,12 @@
     ...(session.user && session.user.method !== 'dev' ? [{ separator: true }, { label: 'Sign out', onSelect: () => void session.logout() }] : [])
   ]);
 
-  // Arrows move focus between controls, Enter presses (W A S D / E / Q stay letters on a desk).
-  $effect(() => installKeyNav({ onQuit: () => { if (location.pathname !== '/') history.back(); } }));
+  $effect(() => keyboardActions([
+    ['F', 'Toggle favorite on focused app'],
+    ['C or /', 'Search apps'],
+    ['R', 'Refresh apps']
+  ], ['c']));
+  $effect(() => installKeyNav({ wasd: true, when: () => !document.activeElement?.closest('iframe, [data-nav=off], .xterm, .cm-editor'), onQuit: () => { if (location.pathname !== '/') history.back(); } }));
 
   // Pages rise in softly instead of popping (kit motion helper).
   onNavigate(pageTransition);

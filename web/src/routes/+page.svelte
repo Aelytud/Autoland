@@ -66,7 +66,7 @@
   const health = $derived(portal?.health ?? {});
   const byId = $derived(new Map(apps.map((a) => [a.id, a])));
   const pinned = $derived(pinnedIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a)));
-  const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 5));
+  const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 4));
 
   // --- Icons: the pack guesses from name and address; a choice made here wins -----------------
   const ICON_KEY = 'autoland:icons';
@@ -199,8 +199,14 @@
   }
 
   function star(a: PortalApp): void {
+    const origin = document.activeElement;
     const was = isPinned(a.id);
     togglePin(a.id);
+    // Reparenting a favorite can remove the focused star from the recent row.
+    queueMicrotask(() => {
+      if (origin?.isConnected || document.activeElement !== document.body) return;
+      document.querySelector<HTMLElement>('[data-app="' + CSS.escape(a.id) + '"] a')?.focus();
+    });
     pushToast({ title: was ? `${a.name} removed from favorites` : `${a.name} added to favorites`, tone: was ? 'info' : 'success' });
   }
 
@@ -300,7 +306,7 @@
 {#snippet card(x: { a: PortalApp; p: Purpose }, active = false)}
   {@const st = health[x.a.id]?.state}
   {@const fav = isPinned(x.a.id)}
-  <div class="ln-card-wrap" data-app={x.a.id}>
+  <div class="ln-card-wrap" data-key-scope data-app={x.a.id}>
   <a class="ln-card" class:is-active={active} class:is-down={st === 'down'} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>
     {@render logo(x.a, 44)}
     <span class="ln-card-body">
@@ -316,19 +322,19 @@
       </span>
     </span>
   </a>
-  <button type="button" class="ln-star" class:is-on={fav} aria-pressed={fav} aria-label={fav ? `Remove ${x.a.name} from favorites` : `Add ${x.a.name} to favorites`} title={fav ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(x.a)}>
+  <button type="button" class="ln-star" aria-keyshortcuts="F" class:is-on={fav} aria-pressed={fav} aria-label={fav ? `Remove ${x.a.name} from favorites` : `Add ${x.a.name} to favorites`} title={fav ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(x.a)}>
     <Icon name="star" size={16} />
   </button>
   </div>
 {/snippet}
 
 {#snippet chip(a: PortalApp, i: number)}
-  <div class="ln-chip-wrap" style:--i={i} data-app={a.id}>
-    <a class="ln-chip" href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
+  <div class="ln-chip-wrap" data-key-scope style:--i={i} data-app={a.id}>
+    <a class="ln-chip" title={a.name} href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
       <span class="ln-chip-logo">{@render logo(a, 48)}</span>
       <span class="ln-chip-name">{a.name}</span>
     </a>
-    <button type="button" class="ln-star is-chip" class:is-on={isPinned(a.id)} aria-pressed={isPinned(a.id)} aria-label={isPinned(a.id) ? `Remove ${a.name} from favorites` : `Add ${a.name} to favorites`} title={isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(a)}>
+    <button type="button" class="ln-star is-chip" aria-keyshortcuts="F" class:is-on={isPinned(a.id)} aria-pressed={isPinned(a.id)} aria-label={isPinned(a.id) ? `Remove ${a.name} from favorites` : `Add ${a.name} to favorites`} title={isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(a)}>
       <Icon name="star" size={13} />
     </button>
   </div>
@@ -349,7 +355,7 @@
       {/if}
       <label class="ln-search">
         <Icon name="search" size={18} />
-        <input bind:this={searchEl} bind:value={query} type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
+        <input bind:this={searchEl} bind:value={query} aria-keyshortcuts="C" type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
         {#if query && results.length}<span class="ln-hint">↵ opens</span>{:else}<kbd class="u-kbd">/</kbd>{/if}
       </label>
       {#if portal && portal.healthEnabled && !query.trim() && prefs.showStatus && showStatusSummary && statusLine}
@@ -556,12 +562,12 @@
   .ln-bad { color: var(--warning); }
   .ln-bad.is-down { color: var(--danger); }
 
-  .ln-quick { display: flex; flex-direction: column; gap: 20px; margin-top: -16px; }
-  .ln-row { display: flex; flex-direction: column; gap: 10px; }
+  .ln-quick { display: flex; flex-direction: column; gap: 24px; width: min(100%, 620px); margin: 0 auto; }
+  .ln-row { display: flex; align-items: center; flex-direction: column; gap: 10px; }
   .ln-row-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
-  .ln-chips { display: flex; flex-wrap: wrap; gap: 12px; }
+  .ln-chips { display: flex; width: 100%; justify-content: center; flex-wrap: wrap; gap: 12px; }
   .ln-fav-hint { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; color: var(--ink-muted); align-self: center; }
-  .ln-chip-wrap { position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
+  .ln-chip-wrap { width: min(144px, calc(50% - 6px)); min-width: 0; position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
   .ln-card-wrap { position: relative; display: flex; min-width: 0; }
   .ln-card-wrap > .ln-card { flex: 1; min-width: 0; padding-right: 44px; }
   .ln-star { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-subtle); cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease, scale 160ms cubic-bezier(0.34, 1.5, 0.64, 1); }
@@ -573,7 +579,7 @@
   .ln-star:active { scale: 0.86; }
   .ln-star:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   @media (hover: none) { .ln-star { opacity: 1; } }
-  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 112px; padding: 16px 8px 12px; border-radius: 14px; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .ln-chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 18px 12px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; transition: background-color 140ms ease, box-shadow 140ms ease, translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .ln-chip-logo { display: grid; place-items: center; transition: scale 200ms cubic-bezier(0.34, 1.5, 0.64, 1); }
   .ln-chip:hover .ln-chip-logo { scale: 1.06; }
   .ln-chip:active { scale: 0.97; }
