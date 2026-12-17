@@ -680,3 +680,132 @@ async fn cached_icons_bypass_rate_limiter_and_sse_rejects_when_health_disabled()
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn group_targeted_guides_filter_by_user_groups_and_require_admin_to_edit() {
+    let mut cfg = Config::default();
+    cfg.health.enabled = false;
+    cfg.auth.forward_auth.enabled = true;
+    cfg.auth.forward_auth.trusted_proxies = vec!["10.42.0.0/16".parse().unwrap()];
+    cfg.auth.roles.insert(
+        "admin".to_string(),
+        vec!["grp-autoland-admin".to_string()],
+    );
+    cfg.authentik.dev_apps = vec![];
+
+    let state = AppState::for_tests(cfg).unwrap();
+    let app = build_app(state).await;
+
+    // Non-admin cannot create a guide.
+    let deny_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/guides")
+        .header("X-authentik-username", "bob")
+        .header("X-authentik-uid", "bob")
+        .header("X-authentik-groups", "grp-autoland-access|grp-friends")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({
+                "title": "Shared photo album",
+                "destinationName": "Immich",
+                "appSlug": "immich",
+                "groups": ["grp-friends"]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let mut deny_req = deny_req;
+    deny_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([10, 42, 0, 10], 5555))));
+    let deny_res = app.clone().oneshot(deny_req).await.unwrap();
+    assert_eq!(deny_res.status(), StatusCode::FORBIDDEN);
+
+    // Grant `apps.read` to `grp-autoland-access` so regular users can read guides.
+    let mut rbac_req = Request::builder()
+        .method(Method::PUT)
+        .uri("/api/v1/rbac/groups/grp-autoland-access")
+        .header("content-type", "application/json")
+        .header("X-authentik-username", "admin")
+        .header("X-authentik-uid", "admin")
+        .header("X-authentik-groups", "grp-autoland-admin")
+        .body(Body::from(
+            json!({ "description": "Portal users", "permissions": ["apps.read"] }).to_string(),
+        ))
+        .unwrap();
+    rbac_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([10, 42, 0, 10], 5555))));
+    let rbac_res = app.clone().oneshot(rbac_req).await.unwrap();
+    assert_eq!(rbac_res.status(), StatusCode::OK);
+
+    // Admin creates a grp-friends guide and an everyone guide.
+    for payload in [
+        json!({
+            "title": "Shared group album",
+            "description": "Upload group photos here",
+            "destinationName": "Immich",
+            "appSlug": "immich",
+            "badge": "Group album",
+            "groups": ["grp-friends"],
+            "sortOrder": 1
+        }),
+        json!({
+            "title": "Free shared storage",
+            "destinationName": "Seafile",
+            "url": "https://seafile.example.com",
+            "badge": "25 GB free",
+            "groups": [],
+            "sortOrder": 2
+        }),
+    ] {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/guides")
+            .header("X-authentik-username", "admin")
+            .header("X-authentik-uid", "admin")
+            .header("X-authentik-groups", "grp-autoland-admin")
+            .header("content-type", "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([10, 42, 0, 10], 5555))));
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+
+    // Friend in grp-friends sees both guides.
+    let friend_res = app
+        .clone()
+        .oneshot(send_trusted_req(
+            "/api/v1/guides",
+            "friend1",
+            "grp-autoland-access|grp-friends",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(friend_res.status(), StatusCode::OK);
+    let friend_body = axum::body::to_bytes(friend_res.into_body(), 65536)
+        .await
+        .unwrap();
+    let friend_json: Value = serde_json::from_slice(&friend_body).unwrap();
+    assert_eq!(friend_json["guides"].as_array().unwrap().len(), 2);
+
+    // Other user not in grp-friends only sees the everyone guide.
+    let other_res = app
+        .oneshot(send_trusted_req(
+            "/api/v1/guides",
+            "other1",
+            "grp-autoland-access",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(other_res.status(), StatusCode::OK);
+    let other_body = axum::body::to_bytes(other_res.into_body(), 65536)
+        .await
+        .unwrap();
+    let other_json: Value = serde_json::from_slice(&other_body).unwrap();
+    let other_guides = other_json["guides"].as_array().unwrap();
+    assert_eq!(other_guides.len(), 1);
+    assert_eq!(other_guides[0]["destinationName"], "Seafile");
+}

@@ -64,9 +64,39 @@ export interface TargetHealth {
   message: string | null;
 }
 
+export interface GuideEntry {
+  id: string;
+  title: string;
+  description?: string | null;
+  appSlug?: string | null;
+  destinationName: string;
+  url?: string | null;
+  badge?: string | null;
+  groups: string[];
+  sortOrder: number;
+}
+
+export interface UpsertGuideRequest {
+  title: string;
+  description?: string | null;
+  appSlug?: string | null;
+  destinationName: string;
+  url?: string | null;
+  badge?: string | null;
+  groups: string[];
+  sortOrder: number;
+}
+
+export interface GuidesResponse {
+  guides: GuideEntry[];
+  persistent: boolean;
+  availableGroups: string[];
+}
+
 export interface PortalResponse {
   apps: PortalApp[];
   groups: PortalGroup[];
+  guides?: GuideEntry[];
   health: Record<string, TargetHealth>;
   healthEnabled: boolean;
   refreshedAt: string;

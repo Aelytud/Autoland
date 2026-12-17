@@ -8,6 +8,7 @@ use dashmap::DashMap;
 use kronos_http::CancellationToken;
 use kronos_rbac::{MemoryRbacStore, RbacService};
 
+use crate::guides::GuideStore;
 use crate::keto::KetoClient;
 use crate::rate_limit::UserRateLimiter;
 
@@ -21,6 +22,7 @@ pub struct AppState {
     pub keto: KetoClient,
     pub rate_limiter: UserRateLimiter,
     pub rbac: RbacService,
+    pub guides: GuideStore,
     pub sse_per_user: Arc<DashMap<String, usize>>,
     pub sse_total: Arc<AtomicUsize>,
     pub shutdown: CancellationToken,
@@ -36,7 +38,9 @@ impl AppState {
         let cfg = config.get();
         let authentik = AuthentikClient::new(cfg.authentik.request_timeout_ms)?;
         let icon_proxy = IconProxy::new(cfg.authentik.request_timeout_ms, config.clone())?;
-        health.sync_static_targets(&cfg);
+        let health_cfg = cfg.clone();
+        health.sync_static_targets(&health_cfg);
+        let guides = GuideStore::open(&health_cfg);
 
         Ok(Self {
             config,
@@ -46,6 +50,7 @@ impl AppState {
             keto: KetoClient::new(),
             rate_limiter: UserRateLimiter::new(),
             rbac,
+            guides,
             sse_per_user: Arc::new(DashMap::new()),
             sse_total: Arc::new(AtomicUsize::new(0)),
             shutdown,

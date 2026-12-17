@@ -1,7 +1,7 @@
 // How this person likes their start page. Kept in the browser: it is a matter of taste,
 // not something an admin manages.
 
-export type Wallpaper = 'none' | 'meadow' | 'lake' | 'dusk' | 'forest' | 'custom';
+export type Wallpaper = 'none' | 'ascii' | 'meadow' | 'lake' | 'dusk' | 'forest' | 'custom';
 
 export interface Prefs {
   wallpaper: Wallpaper;

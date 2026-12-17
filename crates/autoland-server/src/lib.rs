@@ -1,13 +1,14 @@
 //! Autoland HTTP API (`/api/v1/*`). Middleware, auth endpoints, health and metrics are provided
 //! by `kronos-http` / `kronos-auth`.
 
+pub mod guides;
 pub mod keto;
 pub mod rate_limit;
 pub mod routes;
 pub mod state;
 
 use axum::Router;
-use axum::routing::get;
+use axum::routing::{get, patch};
 
 pub use state::AppState;
 
@@ -21,6 +22,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/status", get(routes::get_status))
         .route("/api/v1/status/events", get(routes::sse_status_events))
         .route("/api/v1/widgets/keto", get(routes::get_keto_widget))
+        .route(
+            "/api/v1/guides",
+            get(routes::get_guides).post(routes::create_guide),
+        )
+        .route(
+            "/api/v1/guides/{id}",
+            patch(routes::update_guide).delete(routes::delete_guide),
+        )
         .with_state(state)
         .merge(rbac_router)
 }

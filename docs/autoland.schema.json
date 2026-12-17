@@ -89,6 +89,20 @@
         "$ref": "#/$defs/BookmarkConfig"
       }
     },
+    "guides": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/GuideConfig"
+      }
+    },
+    "guides_store_path": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "health": {
       "$ref": "#/$defs/HealthConfig",
       "default": {
@@ -745,6 +759,64 @@
           "default": null
         },
         "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "GuideConfig": {
+      "type": "object",
+      "properties": {
+        "app_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "badge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "destination_name": {
+          "type": "string",
+          "default": ""
+        },
+        "groups": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "sort_order": {
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "title": {
+          "type": "string",
+          "default": ""
+        },
+        "url": {
           "type": [
             "string",
             "null"

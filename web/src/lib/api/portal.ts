@@ -1,9 +1,12 @@
 import { api } from "./client.js";
 import type {
+  GuideEntry,
+  GuidesResponse,
   KetoWidgetResponse,
   PortalResponse,
   SettingsResponse,
   TargetHealth,
+  UpsertGuideRequest,
 } from "../types/portal.js";
 
 const INITIAL_RETRY_MS = 3000;
@@ -61,6 +64,14 @@ export const portalApi = {
       query: { refresh: refresh || undefined },
     }),
   getKetoWidget: () => api.get<KetoWidgetResponse>("/widgets/keto"),
+  getGuides: (all = false) =>
+    api.get<GuidesResponse>("/guides", { query: { all: all || undefined } }),
+  createGuide: (body: UpsertGuideRequest) =>
+    api.post<GuideEntry>("/guides", body),
+  updateGuide: (id: string, body: UpsertGuideRequest) =>
+    api.patch<GuideEntry>(`/guides/${encodeURIComponent(id)}`, body),
+  deleteGuide: (id: string) =>
+    api.delete<void>(`/guides/${encodeURIComponent(id)}`),
   subscribeStatusEvents(handlers: {
     onSnapshot: (snapshot: Record<string, TargetHealth>) => void;
     onUpdate: (update: TargetHealth) => void;

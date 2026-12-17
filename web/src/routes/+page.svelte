@@ -19,12 +19,18 @@
     type BrandIcon,
     type MenuItem,
     Drawer,
+    Input,
     Segmented,
-    Switch
+    Select,
+    Switch,
+    TagInput,
+    ThemePicker,
+    errorMessage
   } from '@aelytud/kronos-ui';
   import WallpaperArt from '$lib/components/WallpaperArt.svelte';
   import AppLogo, { logoCandidates } from '$lib/components/AppLogo.svelte';
   import { pictureToDataUrl, prefs, resetPrefs, savePrefs, type Wallpaper } from '$lib/prefs.svelte.js';
+  import { portalApi } from '$lib/api/portal.js';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
   import { redirectToLogin } from '$lib/api/client.js';
   import { iconUrlForTheme, resolveBrandIcon, resolveFallbackUiIcon } from '$lib/icons.js';
@@ -44,7 +50,7 @@
     recordLaunch,
     togglePin
   } from '$lib/state/portal.svelte.js';
-  import type { PortalApp } from '$lib/types/portal.js';
+  import type { GuideEntry, PortalApp } from '$lib/types/portal.js';
   import { KINDS, purposeOf, purposeScore, type Purpose } from '$lib/purposes.js';
 
   const settings = $derived(getSettings());
@@ -65,6 +71,7 @@
   const apps = $derived((portal?.apps ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder));
   const health = $derived(portal?.health ?? {});
   const byId = $derived(new Map(apps.map((a) => [a.id, a])));
+  const bySlug = $derived(new Map(apps.map((a) => [a.slug.toLowerCase(), a])));
   const pinned = $derived(pinnedIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a)));
   const recent = $derived(recentIds.map((id) => byId.get(id)).filter((a): a is PortalApp => Boolean(a) && !pinnedIds.includes(a!.id)).slice(0, 5));
 
@@ -131,6 +138,7 @@
     { value: 'lake', label: 'Lake' },
     { value: 'forest', label: 'Forest' },
     { value: 'dusk', label: 'Dusk' },
+    { value: 'ascii', label: 'ASCII' },
     { value: 'none', label: 'None' }
   ];
   async function pickPicture(e: Event): Promise<void> {
@@ -152,12 +160,147 @@
   const displayedItems = $derived(showAdminShelf ? [...everyday, ...adminItems] : everyday);
   const hasTogetherShelf = $derived(shelves.some((s) => s.kind === 'together'));
   const places = $derived(everyday.filter((x) => x.p.put));
+  const customGuides = $derived(portal?.guides ?? []);
+  const canManageGuides = $derived(session.isAdmin || session.canManageAccess);
   const groupTitles = $derived(new Map((portal?.groups ?? []).map((g) => [g.name, g.title])));
+
+  // --- "Where does it go?" Admin Management ---------------------------------------------------
+  let guidesOpen = $state(false);
+  let guidesLoading = $state(false);
+  let guidesSaving = $state(false);
+  let guidesList = $state<GuideEntry[]>([]);
+  let availableGroups = $state<string[]>([]);
+  let editingGuideId = $state<string | null>(null);
+  let guideTitle = $state('');
+  let guideDesc = $state('');
+  let guideBadge = $state('');
+  let guideAppSlug = $state('');
+  let guideDestName = $state('');
+  let guideUrl = $state('');
+  let guideGroups = $state<string[]>([]);
+  let guideOrder = $state('0');
+
+  function resetGuideForm(): void {
+    editingGuideId = null;
+    guideTitle = '';
+    guideDesc = '';
+    guideBadge = '';
+    guideAppSlug = '';
+    guideDestName = '';
+    guideUrl = '';
+    guideGroups = [];
+    guideOrder = '0';
+  }
+
+  function startEditGuide(g: GuideEntry): void {
+    editingGuideId = g.id;
+    guideTitle = g.title;
+    guideDesc = g.description ?? '';
+    guideBadge = g.badge ?? '';
+    guideAppSlug = g.appSlug ?? '';
+    guideDestName = g.destinationName;
+    guideUrl = g.url ?? '';
+    guideGroups = [...g.groups];
+    guideOrder = String(g.sortOrder);
+  }
+
+  async function openGuidesDrawer(): Promise<void> {
+    guidesOpen = true;
+    guidesLoading = true;
+    try {
+      const res = await portalApi.getGuides(true);
+      guidesList = res.guides;
+      availableGroups = res.availableGroups;
+    } catch (err) {
+      pushToast({ title: 'Could not load guides', description: errorMessage(err), tone: 'danger' });
+    } finally {
+      guidesLoading = false;
+    }
+  }
+
+  function onPickGuideApp(slug: string): void {
+    guideAppSlug = slug;
+    if (slug) {
+      const app = bySlug.get(slug.toLowerCase());
+      if (app) {
+        guideDestName = app.name;
+        guideUrl = app.launchUrl;
+      }
+    }
+  }
+
+  async function saveGuide(): Promise<void> {
+    const title = guideTitle.trim();
+    const destinationName = guideDestName.trim();
+    if (!title || !destinationName) {
+      pushToast({ title: 'Enter what goes there and where it points', tone: 'warning' });
+      return;
+    }
+    guidesSaving = true;
+    try {
+      const payload = {
+        title,
+        description: guideDesc.trim() || null,
+        badge: guideBadge.trim() || null,
+        appSlug: guideAppSlug.trim() || null,
+        destinationName,
+        url: guideUrl.trim() || null,
+        groups: guideGroups,
+        sortOrder: Number(guideOrder) || 0
+      };
+      if (editingGuideId) {
+        await portalApi.updateGuide(editingGuideId, payload);
+        pushToast({ title: 'Guide updated', tone: 'success' });
+      } else {
+        await portalApi.createGuide(payload);
+        pushToast({ title: 'Guide added', tone: 'success' });
+      }
+      resetGuideForm();
+      const [res] = await Promise.all([portalApi.getGuides(true), loadPortal(false)]);
+      guidesList = res.guides;
+      availableGroups = res.availableGroups;
+    } catch (err) {
+      pushToast({ title: 'Could not save guide', description: errorMessage(err), tone: 'danger' });
+    } finally {
+      guidesSaving = false;
+    }
+  }
+
+  async function removeGuide(id: string): Promise<void> {
+    try {
+      await portalApi.deleteGuide(id);
+      if (editingGuideId === id) resetGuideForm();
+      const [res] = await Promise.all([portalApi.getGuides(true), loadPortal(false)]);
+      guidesList = res.guides;
+      availableGroups = res.availableGroups;
+      pushToast({ title: 'Guide deleted', tone: 'info' });
+    } catch (err) {
+      pushToast({ title: 'Could not delete guide', description: errorMessage(err), tone: 'danger' });
+    }
+  }
+
+  function resolveGuideApp(g: GuideEntry): PortalApp | undefined {
+    return g.appSlug ? bySlug.get(g.appSlug.toLowerCase()) : undefined;
+  }
+
+  function resolveGuideHref(g: GuideEntry): string {
+    return resolveGuideApp(g)?.launchUrl ?? g.url ?? '#';
+  }
 
   // --- Search answers "what do you want to do?" -----------------------------------------------
   let query = $state('');
   let cursor = $state(0);
   let searchEl = $state<HTMLInputElement | null>(null);
+  const guideResults = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return customGuides.filter((g) =>
+      [g.title, g.description ?? '', g.destinationName, g.badge ?? ''].some((s) =>
+        s.toLowerCase().includes(q)
+      )
+    );
+  });
+
   const results = $derived.by(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -343,7 +486,7 @@
 <ContextMenu itemsFor={menuFor}>
   <div class="ln" class:is-compact={isCompact}>
     <header class="ln-head" class:has-banner={hasBanner}>
-      {#if hasBanner}<div class="ln-banner" aria-hidden="true"><WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} /></div>
+      {#if hasBanner}<div class="ln-banner" aria-hidden="true">{#if prefs.wallpaper === 'ascii'}<AsciiLayer variant="hill" strength={0.28} interactive />{:else}<WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} />{/if}</div>
       {:else}<div class="ln-sand" aria-hidden="true"><AsciiLayer variant="sand" strength={0.14} interactive /></div>{/if}
       <button type="button" class="ln-custom" onclick={() => (customizing = true)}><Icon name="sliders" size={14} />Customize</button>
       {#if greetingEnabled}
@@ -374,10 +517,35 @@
     {:else if loading && !portal}
       <ListSkeleton rows={3} />
     {:else if query.trim()}
-      {#if results.length}
-        <div class="ln-cards" role="listbox" aria-label="Matches">
-          {#each results as x, i (x.a.id)}{@render card(x, i === cursor)}{/each}
-        </div>
+      {#if results.length || guideResults.length}
+        {#if results.length}
+          <div class="ln-cards" role="listbox" aria-label="Matches">
+            {#each results as x, i (x.a.id)}{@render card(x, i === cursor)}{/each}
+          </div>
+        {/if}
+        {#if guideResults.length}
+          <section class="ln-where" aria-label="Matching guides">
+            <h2>Where does it go?</h2>
+            <ul>
+              {#each guideResults as g (g.id)}
+                {@const targetApp = resolveGuideApp(g)}
+                <li>
+                  <span class="ln-put-wrap">
+                    <span class="ln-put">{g.title}</span>
+                    {#if g.badge}<Badge tone="orange">{g.badge}</Badge>{/if}
+                    {#if g.description}<span class="ln-where-desc">{g.description}</span>{/if}
+                  </span>
+                  <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
+                  <a href={resolveGuideHref(g)} target={linkTarget} rel={linkRel} onclick={() => { if (targetApp) recordLaunch(targetApp.id); }}>
+                    {#if targetApp}{@render logo(targetApp, 30)}{:else}<span class="ln-icon" style:width="30px" style:height="30px" style:border-radius="8px"><Icon name="arrow-up-right" size={14} /></span>{/if}
+                    <span>{g.destinationName}</span>
+                    {#if targetApp && targetApp.name !== g.destinationName}<em>{targetApp.name}</em>{/if}
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
       {:else}
         <EmptyState title={`Nothing here for “${query.trim()}”`} description="Try a plain word like “films”, “scan” or “music”." />
       {/if}
@@ -413,19 +581,49 @@
           {/if}
         </section>
       {/if}
-      {#if prefs.showWhere && places.length > 1}
+      {#if prefs.showWhere && (customGuides.length > 0 || places.length > 1 || canManageGuides)}
         <section class="ln-where" aria-labelledby="ln-where">
-          <h2 id="ln-where">Where does it go?</h2>
-          <p class="ln-sub">Not sure where to keep something? Each kind of thing has one place.</p>
-          <ul>
-            {#each places as x (x.a.id)}
-              <li>
-                <span class="ln-put">{x.p.put}</span>
-                <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
-                <a data-app={x.a.id} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{headline(x.a, x.p)}</span>{#if headline(x.a, x.p) !== x.a.name}<em>{x.a.name}</em>{/if}</a>
-              </li>
-            {/each}
-          </ul>
+          <div class="ln-where-head">
+            <div>
+              <h2 id="ln-where">Where does it go?</h2>
+              <p class="ln-sub">Shared spots and where each kind of thing belongs for your groups.</p>
+            </div>
+            {#if canManageGuides}
+              <Button size="sm" variant="ghost" icon="sliders" onclick={() => void openGuidesDrawer()}>Manage</Button>
+            {/if}
+          </div>
+          {#if customGuides.length > 0 || places.length > 1}
+            <ul>
+              {#each customGuides as g (g.id)}
+                {@const targetApp = resolveGuideApp(g)}
+                <li>
+                  <span class="ln-put-wrap">
+                    <span class="ln-put">{g.title}</span>
+                    {#if g.badge}<Badge tone="orange">{g.badge}</Badge>{/if}
+                    {#if g.description}<span class="ln-where-desc">{g.description}</span>{/if}
+                    {#if canManageGuides && g.groups.length > 0}
+                      <span class="ln-where-groups">{g.groups.join(', ')}</span>
+                    {/if}
+                  </span>
+                  <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
+                  <a href={resolveGuideHref(g)} target={linkTarget} rel={linkRel} onclick={() => { if (targetApp) recordLaunch(targetApp.id); }}>
+                    {#if targetApp}{@render logo(targetApp, 30)}{:else}<span class="ln-icon" style:width="30px" style:height="30px" style:border-radius="8px"><Icon name="arrow-up-right" size={14} /></span>{/if}
+                    <span>{g.destinationName}</span>
+                    {#if targetApp && targetApp.name !== g.destinationName}<em>{targetApp.name}</em>{/if}
+                  </a>
+                </li>
+              {/each}
+              {#each places as x (x.a.id)}
+                <li>
+                  <span class="ln-put">{x.p.put}</span>
+                  <span class="ln-arrow" aria-hidden="true"><Icon name="arrow-right" size={14} /></span>
+                  <a data-app={x.a.id} href={x.a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(x.a.id)}>{@render logo(x.a, 30)}<span>{headline(x.a, x.p)}</span>{#if headline(x.a, x.p) !== x.a.name}<em>{x.a.name}</em>{/if}</a>
+                </li>
+              {/each}
+            </ul>
+          {:else if canManageGuides}
+            <p class="ln-fav-hint">No custom group guides yet. Click <strong>Manage</strong> to add shared spots (e.g. group Immich albums, Halcyon servers, or Seafile storage) per Authentik group.</p>
+          {/if}
         </section>
       {/if}
 
@@ -473,7 +671,7 @@
       <div class="cz-walls">
         {#each WALLPAPERS as w (w.value)}
           <button type="button" class="cz-wall" class:is-on={prefs.wallpaper === w.value} aria-pressed={prefs.wallpaper === w.value} onclick={() => savePrefs({ wallpaper: w.value })}>
-            <span class="cz-thumb">{#if w.value !== 'none'}<WallpaperArt kind={w.value} thumb />{/if}</span>
+            <span class="cz-thumb">{#if w.value === 'ascii'}<span class="cz-ascii-prev">::: ::</span>{:else if w.value !== 'none'}<WallpaperArt kind={w.value} thumb />{/if}</span>
             <span>{w.label}</span>
           </button>
         {/each}
@@ -485,6 +683,11 @@
       </div>
       {#if prefs.customImage && prefs.wallpaper === 'custom'}<button type="button" class="cz-link" onclick={() => savePrefs({ customImage: null, wallpaper: 'meadow' })}>Remove your picture</button>{/if}
       {#if pictureError}<p class="cz-err">{pictureError}</p>{/if}
+    </section>
+
+    <section>
+      <h3>Theme</h3>
+      <ThemePicker />
     </section>
 
     <section>
@@ -532,6 +735,65 @@
     <Button variant="primary" onclick={saveIcon}>Use this icon</Button>
   {/snippet}
 </Dialog>
+
+<Drawer title="Manage “Where does it go?”" description="Create group-specific pointers so colleagues see shared Immich albums, Halcyon allocations, or Seafile shares right on their start page." open={guidesOpen} width="480px" onclose={() => { guidesOpen = false; resetGuideForm(); }}>
+  <div class="cz-guides">
+    <div class="cz-guide-form">
+      <Input bind:value={guideTitle} label="What is it for?" placeholder="e.g. Shared group photos, Team storage, Event server" />
+      <Input bind:value={guideDesc} label="Short hint (optional)" placeholder="e.g. Upload & view photos in our shared group album" />
+      <div class="cz-guide-row">
+        <Input bind:value={guideBadge} label="Badge (optional)" placeholder="e.g. 25 GB free · Group album" />
+        <Input bind:value={guideOrder} type="number" label="Sort order" />
+      </div>
+      <Select
+        value={guideAppSlug}
+        label="Target app"
+        options={[
+          { value: '', label: 'Custom destination URL' },
+          ...apps.map((a) => ({ value: a.slug, label: `${a.name} (${a.slug})` }))
+        ]}
+        onchange={onPickGuideApp}
+      />
+      <Input bind:value={guideDestName} label="Destination label" placeholder="e.g. Immich, Halcyon, Seafile" />
+      {#if !guideAppSlug}
+        <Input bind:value={guideUrl} label="Destination URL" placeholder="https://..." />
+      {/if}
+      <TagInput bind:value={guideGroups} suggestions={availableGroups} label="Visible to groups (empty = everyone)" placeholder="Add group name..." />
+      <div class="cz-guide-actions">
+        {#if editingGuideId}
+          <Button size="sm" variant="ghost" onclick={resetGuideForm}>Cancel edit</Button>
+        {/if}
+        <Button size="sm" variant="primary" loading={guidesSaving} onclick={() => void saveGuide()}>
+          {editingGuideId ? 'Update guide' : 'Add guide'}
+        </Button>
+      </div>
+    </div>
+
+    {#if guidesLoading}
+      <p class="cz-note">Loading guides…</p>
+    {:else if guidesList.length === 0}
+      <p class="cz-note">No custom group guides created yet.</p>
+    {:else}
+      <ul class="cz-guide-list">
+        {#each guidesList as g (g.id)}
+          <li>
+            <div class="cz-guide-item">
+              <div class="cz-guide-title">
+                <strong>{g.title}</strong>
+                {#if g.badge}<Badge tone="orange">{g.badge}</Badge>{/if}
+              </div>
+              <span>{g.destinationName} · {g.groups.length ? g.groups.join(', ') : 'Everyone'}</span>
+            </div>
+            <div class="cz-guide-btns">
+              <Button size="sm" variant="ghost" onclick={() => startEditGuide(g)}>Edit</Button>
+              <Button size="sm" variant="ghost" onclick={() => void removeGuide(g.id)}>Delete</Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+</Drawer>
 
 <style>
   .ln { display: flex; flex-direction: column; gap: 44px; max-width: 1080px; margin: 0 auto; padding: 24px 32px 56px; }
@@ -591,9 +853,13 @@
   .ln-sub { margin: 4px 0 14px; font-size: 14px; color: var(--ink-muted); }
   .ln-shelf h2 { margin-bottom: 14px; }
 
+  .ln-where-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .ln-where ul { list-style: none; margin: 0; padding: 4px 0; border-radius: var(--radius-lg); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); }
   .ln-where li { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 16px; }
   .ln-where li + li { border-top: 1px solid var(--line); }
+  .ln-put-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+  .ln-where-desc { flex-basis: 100%; font-size: 13px; color: var(--ink-muted); }
+  .ln-where-groups { font-size: 11px; color: var(--ink-subtle); font-family: var(--font-mono); }
   .ln-put { font-size: 15px; }
   .ln-arrow { color: var(--ink-subtle); display: grid; place-items: center; }
   .ln-where a { display: inline-flex; align-items: center; gap: 10px; justify-self: start; padding: 4px 10px 4px 4px; border-radius: var(--radius-md); color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 500; }
@@ -601,15 +867,15 @@
   .ln-where a em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--ink-subtle); }
 
   .ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-  .ln-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; transition: box-shadow 120ms ease, background-color 120ms ease; }
+  .ln-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px 44px 16px 16px; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; transition: box-shadow 120ms ease, background-color 120ms ease; }
   .ln-card:hover, .ln-card.is-active { background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--ink-subtle); }
   .ln-card:focus-visible, .ln-chip:focus-visible, .ln-where a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .ln-card.is-down { opacity: 0.75; }
-  .ln-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .ln-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ln-card-body strong { font-size: 16px; font-weight: 600; }
+  .ln-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .ln-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+  .ln-card-body strong { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ln-what { font-size: 14px; color: var(--ink-muted); line-height: 1.4; }
-  .ln-via { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--ink-subtle); }
+  .ln-via { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 6px; font-size: 13px; color: var(--ink-subtle); }
   .ln-keto { margin-top: 28px; }
 
   .ln-icon { display: grid; place-items: center; flex: none; background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
@@ -619,10 +885,23 @@
   .ln-foot { padding-top: 16px; font-size: 13px; color: var(--ink-subtle); text-align: center; }
   .ln-foot button, .cz-link { padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
 
-  .ln.is-compact .ln-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-  .ln.is-compact .ln-card { align-items: center; padding: 10px 12px; }
+  .ln.is-compact .ln-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+  .ln.is-compact .ln-card { align-items: center; padding: 10px 44px 10px 12px; }
+  .ln.is-compact .ln-star { top: 50%; right: 8px; transform: translateY(-50%); }
   .ln.is-compact .ln-what { display: none; }
   .ln.is-compact .ln-via { margin-top: 0; }
+
+  .cz-ascii-prev { font-family: var(--font-mono); font-size: 11px; letter-spacing: 2px; color: var(--ink-subtle); }
+  .cz-guides { display: flex; flex-direction: column; gap: 20px; }
+  .cz-guide-form { display: flex; flex-direction: column; gap: 12px; }
+  .cz-guide-row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+  .cz-guide-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .cz-guide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+  .cz-guide-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cz-guide-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .cz-guide-title { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .cz-guide-item > span { font-size: 12px; color: var(--ink-muted); }
+  .cz-guide-btns { display: flex; gap: 4px; flex: none; }
 
   .cz { display: flex; flex-direction: column; gap: 28px; }
   .cz h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; }

@@ -20,6 +20,8 @@ pub struct Config {
     #[serde(default = "crate::rbac::default_rbac_config")]
     pub rbac: RbacConfig,
     pub rbac_store_path: Option<PathBuf>,
+    pub guides_store_path: Option<PathBuf>,
+    pub guides: Vec<GuideConfig>,
     pub telemetry: TelemetryConfig,
     pub limits: LimitsConfig,
     pub portal: PortalConfig,
@@ -37,6 +39,8 @@ impl Default for Config {
             auth: AuthConfig::default(),
             rbac: crate::rbac::default_rbac_config(),
             rbac_store_path: None,
+            guides_store_path: None,
+            guides: Vec::new(),
             telemetry: TelemetryConfig::default(),
             limits: LimitsConfig::default(),
             portal: PortalConfig::default(),
@@ -215,6 +219,20 @@ pub struct AppOverride {
     pub probe_url: Option<String>,
     pub probe_expected_status: Option<Vec<u16>>,
     pub probe_disabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct GuideConfig {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub app_slug: Option<String>,
+    pub destination_name: String,
+    pub url: Option<String>,
+    pub badge: Option<String>,
+    pub groups: Vec<String>,
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

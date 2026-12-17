@@ -26,6 +26,7 @@ use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
+use crate::guides::{GuideEntryDto, GuideStore, GuidesResponse, UpsertGuideRequest};
 use crate::keto::KetoWidgetResponse;
 use crate::state::AppState;
 
@@ -90,6 +91,7 @@ pub struct KetoWidgetMetaDto {
 pub struct PortalResponse {
     pub apps: Vec<PortalApp>,
     pub groups: Vec<PortalGroup>,
+    pub guides: Vec<GuideEntryDto>,
     pub health: BTreeMap<String, TargetHealth>,
     pub health_enabled: bool,
     pub refreshed_at: DateTime<Utc>,
@@ -168,9 +170,12 @@ pub async fn get_portal(
         BTreeMap::new()
     };
 
+    let guides = state.guides.visible_for(&principal, true).await;
+
     Ok(Json(PortalResponse {
         apps: merged.apps,
         groups: merged.groups,
+        guides,
         health,
         health_enabled: cfg.health.enabled,
         refreshed_at: Utc::now(),
@@ -380,6 +385,85 @@ pub async fn get_keto_widget(
     let request_id = headers.get("x-request-id").and_then(|v| v.to_str().ok());
     let resp = state.keto.fetch_widget(&principal, &cfg, request_id).await;
     Ok(Json(resp))
+}
+
+#[derive(Deserialize)]
+pub struct GuidesQuery {
+    #[serde(default)]
+    pub all: bool,
+}
+
+/// `GET /api/v1/guides` – Lists per-group "Where does it go?" guides visible to the caller (or all for admins with `?all=true`).
+pub async fn get_guides(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<GuidesQuery>,
+) -> ApiResult<Json<GuidesResponse>> {
+    principal.require_permission(PERM_APPS_READ)?;
+    let guides = if query.all && GuideStore::can_manage(&principal) {
+        state.guides.list_all().await
+    } else {
+        state.guides.visible_for(&principal, false).await
+    };
+    let mut group_names = std::collections::BTreeSet::new();
+    for g in &principal.groups {
+        group_names.insert(g.clone());
+    }
+    if let Ok(rbac_groups) = state.rbac.list_groups().await {
+        for g in rbac_groups {
+            group_names.insert(g.name);
+        }
+    }
+    for entry in state.guides.list_all().await {
+        for g in entry.groups {
+            group_names.insert(g);
+        }
+    }
+    Ok(Json(GuidesResponse {
+        guides,
+        persistent: state.guides.is_persistent(),
+        available_groups: group_names.into_iter().collect(),
+    }))
+}
+
+/// `POST /api/v1/guides` – Admin creation of a per-group "Where does it go?" guide.
+pub async fn create_guide(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<UpsertGuideRequest>,
+) -> ApiResult<(StatusCode, Json<GuideEntryDto>)> {
+    if !GuideStore::can_manage(&principal) {
+        return Err(ApiError::forbidden("Missing permission to manage guides"));
+    }
+    let created = state.guides.create(req).await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+/// `PATCH /api/v1/guides/{id}` – Admin update of a per-group "Where does it go?" guide.
+pub async fn update_guide(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    Json(req): Json<UpsertGuideRequest>,
+) -> ApiResult<Json<GuideEntryDto>> {
+    if !GuideStore::can_manage(&principal) {
+        return Err(ApiError::forbidden("Missing permission to manage guides"));
+    }
+    let updated = state.guides.update(&id, req).await?;
+    Ok(Json(updated))
+}
+
+/// `DELETE /api/v1/guides/{id}` – Admin removal of a per-group "Where does it go?" guide.
+pub async fn delete_guide(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    if !GuideStore::can_manage(&principal) {
+        return Err(ApiError::forbidden("Missing permission to manage guides"));
+    }
+    state.guides.delete(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn resolve_user_catalog(
