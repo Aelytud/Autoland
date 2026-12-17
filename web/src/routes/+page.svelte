@@ -217,9 +217,15 @@
   const slow = $derived(displayedItems.filter((x) => health[x.a.id]?.state === 'degraded'));
   const statusLine = $derived.by(() => {
     const names = (xs: typeof displayedItems) => xs.map((x) => x.p.title).join(' and ');
-    if (broken.length) return { tone: 'danger', who: names(broken), text: broken.length === 1 ? 'is down right now. Everything else works.' : 'are down right now. Everything else works.' };
-    if (slow.length) return { tone: 'warning', who: names(slow), text: slow.length === 1 ? 'is slow right now. Everything else works.' : 'are slow right now. Everything else works.' };
-    return { tone: 'success', who: '', text: 'Everything is working.' };
+    const issues = [];
+    if (broken.length) issues.push(`${names(broken)} ${broken.length === 1 ? 'is' : 'are'} down.`);
+    if (slow.length) issues.push(`${names(slow)} ${slow.length === 1 ? 'is' : 'are'} slow.`);
+    if (issues.length) return { tone: broken.length ? 'danger' : 'warning', text: issues.join(' ') };
+    const monitored = displayedItems.filter(({ a }) => !a.probeDisabled && health[a.id]?.state !== 'disabled');
+    if (!monitored.length) return null;
+    const pending = monitored.filter(({ a }) => health[a.id]?.state !== 'up').length;
+    if (pending) return { tone: 'muted', text: `Waiting for ${pending} health ${pending === 1 ? 'check' : 'checks'}.` };
+    return { tone: 'success', text: 'All monitored apps are working.' };
   });
 
   function host(url: string): string {
@@ -346,8 +352,8 @@
         <input bind:this={searchEl} bind:value={query} type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
         {#if query && results.length}<span class="ln-hint">↵ opens</span>{:else}<kbd class="u-kbd">/</kbd>{/if}
       </label>
-      {#if portal && portal.healthEnabled && !query.trim() && prefs.showStatus && showStatusSummary}
-        <p class="ln-status is-{statusLine.tone}">{#if statusLine.who}<strong>{statusLine.who}</strong>&nbsp;{/if}{statusLine.text}</p>
+      {#if portal && portal.healthEnabled && !query.trim() && prefs.showStatus && showStatusSummary && statusLine}
+        <p class="ln-status is-{statusLine.tone}">{statusLine.text}</p>
       {/if}
     </header>
 

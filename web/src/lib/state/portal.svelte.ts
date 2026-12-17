@@ -28,6 +28,7 @@ let loadedPrefsForUid: string | undefined;
 
 let stopSse: (() => void) | null = null;
 let subscribedIds = "";
+let generation = 0;
 
 function storageKey(uid: string | null): string {
   return `autoland:portal:prefs:${uid || "anon"}`;
@@ -83,18 +84,23 @@ function persistPrefs(): void {
 }
 
 export function closeSse(): void {
+  generation++;
+  stopSubscription();
+}
+
+function stopSubscription(): void {
   stopSse?.();
   stopSse = null;
   subscribedIds = "";
 }
 
-export async function loadSettings(): Promise<SettingsResponse | null> {
+async function loadSettings(): Promise<void> {
+  const current = generation;
   try {
     const res = await portalApi.getSettings();
-    settings = res;
-    return res;
+    if (generation === current) settings = res;
   } catch {
-    return settings;
+    // Keep the current preferences if settings are temporarily unavailable.
   }
 }
 
@@ -105,12 +111,13 @@ export function failPortalLoad(err: unknown): void {
   refreshing = false;
 }
 
-export function finishPortalBootstrapWithoutCatalog(): void {
+export function finishLoading(): void {
   loading = false;
   refreshing = false;
 }
 
 export async function loadPortal(forceRefresh = false): Promise<void> {
+  const current = ++generation;
   if (forceRefresh) {
     refreshing = true;
   } else {
@@ -120,14 +127,11 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
   errorCode = null;
 
   try {
-    const fetchSettings = !settings || forceRefresh;
-    const [settingsRes, portalRes] = await Promise.all([
-      fetchSettings ? portalApi.getSettings() : Promise.resolve(settings),
+    const [portalRes] = await Promise.all([
       portalApi.getPortal(forceRefresh),
+      !settings || forceRefresh ? loadSettings() : undefined,
     ]);
-    if (settingsRes) {
-      settings = settingsRes;
-    }
+    if (current !== generation) return;
     portal = portalRes;
     loadPrefs(session.user?.subject ?? null);
 
@@ -137,22 +141,19 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
       .join("\0");
 
     if (!portalRes.healthEnabled) {
-      closeSse();
+      stopSubscription();
     } else if (forceRefresh || !stopSse || nextIds !== subscribedIds) {
-      closeSse();
+      stopSubscription();
       subscribedIds = nextIds;
       stopSse = portalApi.subscribeStatusEvents({
         onSnapshot(snap) {
           if (portal) {
-            portal = { ...portal, health: snap };
+            portal.health = snap;
           }
         },
         onUpdate(update: TargetHealth) {
           if (portal) {
-            portal = {
-              ...portal,
-              health: { ...portal.health, [update.id]: update },
-            };
+            portal.health[update.id] = update;
           }
         },
         onUnauthorized: redirectToLogin,
@@ -162,13 +163,13 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
       pushToast({ title: "Catalog refreshed", tone: "success" });
     }
   } catch (err) {
+    if (current !== generation) return;
     // 401 session errors are handled by the API client (redirect to /login);
     // authentik_credentials_required surfaces here so the user sees an ErrorState.
     error = errorMessage(err);
     errorCode = err instanceof ApiError ? err.code : null;
   } finally {
-    loading = false;
-    refreshing = false;
+    if (current === generation) finishLoading();
   }
 }
 
@@ -177,28 +178,28 @@ export async function bootstrapPortal(): Promise<void> {
   errorCode = null;
   loading = true;
 
+  const current = ++generation;
   let user = session.user;
   if (!user) {
     try {
       user = await session.load();
     } catch (err) {
-      failPortalLoad(err);
+      if (current === generation) failPortalLoad(err);
       return;
     }
   }
 
+  if (current !== generation) return;
   if (!user) {
-    finishPortalBootstrapWithoutCatalog();
+    finishLoading();
     return;
   }
-
-  // Always load portal settings for any authenticated user (e.g. rbac.read-only on /access).
-  void loadSettings();
 
   if (session.isAdmin || session.can("apps.read")) {
     await loadPortal(false);
   } else {
-    finishPortalBootstrapWithoutCatalog();
+    void loadSettings();
+    finishLoading();
   }
 }
 

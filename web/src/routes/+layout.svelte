@@ -2,7 +2,7 @@
   import { onNavigate } from '$app/navigation';
   import { installKeyNav, pageTransition } from '@aelytud/kronos-ui';
   import '../app.css';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { page } from '$app/state';
   import {
     Dropdown,
@@ -45,7 +45,8 @@
   // Anonymous users are sent to /login by the API client (401 handler).
   $effect(() => {
     if (onLogin) return;
-    void bootstrapPortal();
+    // Only entering or leaving the portal should restart the subscription.
+    void untrack(bootstrapPortal);
     return () => closeSse();
   });
 
