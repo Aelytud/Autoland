@@ -51,7 +51,7 @@
   const accountMenu = $derived<MenuItem[]>([
     ...(settings?.portal.authentikUserSettingsUrl ? [{ label: 'Account settings', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikUserSettingsUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
     ...(settings?.portal.authentikAdminUrl ? [{ label: 'Authentik admin', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikAdminUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
-    ...(session.canViewAccess ? [{ label: 'Who can see which apps', onSelect: () => (window.location.href = '/access') }] : []),
+    ...(session.canViewAccess ? [{ label: 'Access & Groups', onSelect: () => (window.location.href = '/access') }] : []),
     ...(session.user && session.user.method !== 'dev' ? [{ separator: true }, { label: 'Sign out', onSelect: () => void session.logout() }] : [])
   ]);
 
@@ -99,18 +99,18 @@
     --al-frame: color-mix(in srgb, var(--bg-000) 72%, black);
     position: fixed;
     inset: 0;
-    padding: 6px;
+    padding: var(--space-1);
     background: var(--al-frame);
   }
   :global([data-theme='light']) .al-frame { --al-frame: color-mix(in srgb, var(--bg-000) 94%, var(--ink)); }
-  .al-sheet { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; border-radius: 12px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
+  .al-sheet { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
   .al-ground { position: absolute; inset: auto 0 0; height: 56%; z-index: 0; pointer-events: none; -webkit-mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); }
-  .al-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 14px 0 18px; }
-  .al-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
+  .al-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 var(--space-4) 0 var(--space-5); }
+  .al-brand { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
   .al-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-  .al-brand img { border-radius: 6px; }
-  .al-domain { margin-left: -4px; font-weight: 400; color: var(--ink-subtle); }
-  .al-domain::before { content: '·'; margin-right: 8px; color: var(--ink-subtle); }
-  .al-top-right { display: flex; align-items: center; gap: 6px; }
+  .al-brand img { border-radius: var(--radius-md); }
+  .al-domain { margin-left: calc(var(--space-1) * -1); font-weight: 400; color: var(--ink-subtle); }
+  .al-domain::before { content: '·'; margin-right: var(--space-2); color: var(--ink-subtle); }
+  .al-top-right { display: flex; align-items: center; gap: var(--space-2); }
   .al-content { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: auto; }
 </style>
