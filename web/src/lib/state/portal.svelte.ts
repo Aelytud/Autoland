@@ -239,6 +239,15 @@ export function isPinned(id: string): boolean {
   return pinnedIds.includes(id);
 }
 
+export function movePin(id: string, target: string): void {
+  const from = pinnedIds.indexOf(id);
+  const to = pinnedIds.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return;
+  pinnedIds.splice(from, 1);
+  pinnedIds.splice(to, 0, id);
+  persistPrefs();
+}
+
 export function togglePin(id: string): void {
   if (isPinned(id)) {
     pinnedIds = pinnedIds.filter((item) => item !== id);

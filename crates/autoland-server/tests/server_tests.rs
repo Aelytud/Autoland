@@ -687,10 +687,9 @@ async fn group_targeted_guides_filter_by_user_groups_and_require_admin_to_edit()
     cfg.health.enabled = false;
     cfg.auth.forward_auth.enabled = true;
     cfg.auth.forward_auth.trusted_proxies = vec!["10.42.0.0/16".parse().unwrap()];
-    cfg.auth.roles.insert(
-        "admin".to_string(),
-        vec!["grp-autoland-admin".to_string()],
-    );
+    cfg.auth
+        .roles
+        .insert("admin".to_string(), vec!["grp-autoland-admin".to_string()]);
     cfg.authentik.dev_apps = vec![];
 
     let state = AppState::for_tests(cfg).unwrap();

@@ -2,12 +2,12 @@
   import { onNavigate } from '$app/navigation';
   import { keyboardActions, installKeyNav, pageTransition } from '@aelytud/kronos-ui';
   import '../app.css';
+  import { constellation } from '$lib/constellation.js';
   import { untrack, type Snippet } from 'svelte';
   import { page } from '$app/state';
   import {
     AsciiLayer,
-    Dropdown,
-    ThemeMenu,
+    AccountPanel,
     ToastViewport,
     initKronosTheme,
     type MenuItem
@@ -37,7 +37,7 @@
   });
 
   $effect(() => {
-    initKronosTheme();
+    untrack(() => initKronosTheme());
   });
 
   // Anonymous users are sent to /login by the API client (401 handler).
@@ -48,17 +48,7 @@
     return () => closeSse();
   });
 
-  const initials = $derived(
-    (session.user?.displayName ?? session.user?.username ?? '?')
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase()
-  );
-
   const accountMenu = $derived<MenuItem[]>([
-    { heading: session.user?.displayName ?? session.user?.username ?? 'Signed in' },
     ...(settings?.portal.authentikUserSettingsUrl ? [{ label: 'Account settings', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikUserSettingsUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
     ...(settings?.portal.authentikAdminUrl ? [{ label: 'Authentik admin', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikAdminUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
     ...(session.canViewAccess ? [{ label: 'Who can see which apps', onSelect: () => (window.location.href = '/access') }] : []),
@@ -85,7 +75,7 @@
 {:else}
   <div class="al-frame">
     <div class="al-sheet">
-      <div class="al-ground" aria-hidden="true"><AsciiLayer variant="contours" strength={0.22} /></div>
+      <div class="al-ground" aria-hidden="true"><AsciiLayer variant={constellation} strength={0.36} /></div>
       <header class="al-top">
         <a class="al-brand" href="/">
           <img src="/logo.svg" alt="" width="32" height="32" />
@@ -93,12 +83,7 @@
           {#if domain}<span class="al-domain">{domain}</span>{/if}
         </a>
         <div class="al-top-right">
-          <ThemeMenu />
-          <Dropdown items={accountMenu} align="end">
-            {#snippet trigger({ toggle, open })}
-              <button type="button" class="al-avatar" aria-label="Account" aria-expanded={open} onclick={toggle}>{initials}</button>
-            {/snippet}
-          </Dropdown>
+          <AccountPanel placement="topbar" name={session.user?.displayName ?? session.user?.username ?? 'Signed in'} items={accountMenu} />
         </div>
       </header>
       <main class="al-content">
@@ -120,14 +105,12 @@
   :global([data-theme='light']) .al-frame { --al-frame: color-mix(in srgb, var(--bg-000) 94%, var(--ink)); }
   .al-sheet { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; border-radius: 12px; background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
   .al-ground { position: absolute; inset: auto 0 0; height: 56%; z-index: 0; pointer-events: none; -webkit-mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); }
-  .al-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 14px 0 18px; }
+  .al-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 14px 0 18px; }
   .al-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
   .al-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
   .al-brand img { border-radius: 6px; }
   .al-domain { margin-left: -4px; font-weight: 400; color: var(--ink-subtle); }
   .al-domain::before { content: '·'; margin-right: 8px; color: var(--ink-subtle); }
   .al-top-right { display: flex; align-items: center; gap: 6px; }
-  .al-avatar:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .al-avatar { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   .al-content { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: auto; }
 </style>

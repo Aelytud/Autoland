@@ -81,10 +81,11 @@ pub struct GuideStore {
 
 impl GuideStore {
     pub fn open(cfg: &Config) -> Self {
-        let path = cfg
-            .guides_store_path
-            .clone()
-            .or_else(|| cfg.rbac_store_path.as_ref().map(|p| p.with_file_name("where-guides.json")));
+        let path = cfg.guides_store_path.clone().or_else(|| {
+            cfg.rbac_store_path
+                .as_ref()
+                .map(|p| p.with_file_name("where-guides.json"))
+        });
 
         let initial = match path.as_deref().and_then(read_from_disk) {
             Some(loaded) => loaded,
@@ -108,7 +109,11 @@ impl GuideStore {
         principal.is_admin() || principal.has_permission(PERM_RBAC_MANAGE)
     }
 
-    pub async fn visible_for(&self, principal: &Principal, include_all_for_admin: bool) -> Vec<GuideEntryDto> {
+    pub async fn visible_for(
+        &self,
+        principal: &Principal,
+        include_all_for_admin: bool,
+    ) -> Vec<GuideEntryDto> {
         let guard = self.entries.read().await;
         let show_all = include_all_for_admin && Self::can_manage(principal);
         let mut out: Vec<GuideEntryDto> = guard
@@ -126,13 +131,21 @@ impl GuideStore {
             })
             .cloned()
             .collect();
-        out.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.title.cmp(&b.title)));
+        out.sort_by(|a, b| {
+            a.sort_order
+                .cmp(&b.sort_order)
+                .then_with(|| a.title.cmp(&b.title))
+        });
         out
     }
 
     pub async fn list_all(&self) -> Vec<GuideEntryDto> {
         let mut out = self.entries.read().await.clone();
-        out.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.title.cmp(&b.title)));
+        out.sort_by(|a, b| {
+            a.sort_order
+                .cmp(&b.sort_order)
+                .then_with(|| a.title.cmp(&b.title))
+        });
         out
     }
 
@@ -144,7 +157,11 @@ impl GuideStore {
         Ok(entry)
     }
 
-    pub async fn update(&self, id: &str, req: UpsertGuideRequest) -> Result<GuideEntryDto, ApiError> {
+    pub async fn update(
+        &self,
+        id: &str,
+        req: UpsertGuideRequest,
+    ) -> Result<GuideEntryDto, ApiError> {
         let updated = self.normalize(Some(id.to_string()), req)?;
         let mut guard = self.entries.write().await;
         let Some(pos) = guard.iter().position(|g| g.id == id) else {
@@ -166,7 +183,11 @@ impl GuideStore {
         Ok(())
     }
 
-    fn normalize(&self, id: Option<String>, req: UpsertGuideRequest) -> Result<GuideEntryDto, ApiError> {
+    fn normalize(
+        &self,
+        id: Option<String>,
+        req: UpsertGuideRequest,
+    ) -> Result<GuideEntryDto, ApiError> {
         let title = req.title.trim().to_string();
         if title.is_empty() {
             return Err(ApiError::bad_request("title is required"));
@@ -191,7 +212,9 @@ impl GuideStore {
             let parsed = reqwest::Url::parse(u)
                 .map_err(|e| ApiError::bad_request(format!("invalid url '{u}': {e}")))?;
             if !matches!(parsed.scheme(), "http" | "https") {
-                return Err(ApiError::bad_request("url must start with http:// or https://"));
+                return Err(ApiError::bad_request(
+                    "url must start with http:// or https://",
+                ));
             }
         }
         if app_slug.is_none() && url.is_none() {

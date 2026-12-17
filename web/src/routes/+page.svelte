@@ -24,7 +24,6 @@
     Select,
     Switch,
     TagInput,
-    ThemePicker,
     errorMessage
   } from '@aelytud/kronos-ui';
   import WallpaperArt from '$lib/components/WallpaperArt.svelte';
@@ -48,6 +47,7 @@
     isPortalRefreshing,
     loadPortal,
     recordLaunch,
+    movePin,
     togglePin
   } from '$lib/state/portal.svelte.js';
   import type { GuideEntry, PortalApp } from '$lib/types/portal.js';
@@ -59,6 +59,8 @@
   const refreshing = $derived(isPortalRefreshing());
   const error = $derived(getPortalError());
   const errorCode = $derived(getPortalErrorCode());
+  let dragged = $state<string | null>(null);
+  let dropTarget = $state<string | null>(null);
   const pinnedIds = $derived(getPinnedIds());
   const recentIds = $derived(getRecentIds());
   const canRead = $derived(session.isAdmin || session.can('apps.read'));
@@ -473,7 +475,35 @@
 
 {#snippet chip(a: PortalApp, i: number)}
   <div class="ln-chip-wrap" data-key-scope style:--i={i} data-app={a.id}>
-    <a class="ln-chip" title={a.name} href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
+    <a class="ln-chip" class:drop-target={a.id === dropTarget}
+      draggable={isPinned(a.id)}
+      title={isPinned(a.id) ? a.name + ' · Drag or use Alt + Left/Right to reorder' : a.name}
+      ondragstart={(e) => {
+        if (!isPinned(a.id) || !e.dataTransfer) return;
+        dragged = a.id;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', a.id);
+      }}
+      ondragover={(e) => {
+        if (!dragged || !isPinned(a.id)) return;
+        e.preventDefault();
+        dropTarget = a.id;
+      }}
+      ondragleave={() => dropTarget = null}
+      ondragend={() => dragged = dropTarget = null}
+      ondrop={(e) => {
+        if (!dragged || !isPinned(a.id)) return;
+        e.preventDefault();
+        movePin(dragged, a.id);
+        dragged = dropTarget = null;
+      }}
+      onkeydown={(e) => {
+        if (!e.altKey || !isPinned(a.id) || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const neighbor = pinned[i + (e.key === 'ArrowLeft' ? -1 : 1)];
+        if (neighbor) movePin(a.id, neighbor.id);
+      }} href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
       <span class="ln-chip-logo">{@render logo(a, 60)}</span>
       <span class="ln-chip-name">{a.name}</span>
     </a>
@@ -686,11 +716,6 @@
     </section>
 
     <section>
-      <h3>Theme</h3>
-      <ThemePicker />
-    </section>
-
-    <section>
       <h3>Open apps</h3>
       <Segmented items={[{ value: 'new', label: 'In a new tab' }, { value: 'same', label: 'In this tab' }]} value={prefs.openIn} onchange={(v) => savePrefs({ openIn: v === 'same' ? 'same' : 'new' })} />
     </section>
@@ -829,6 +854,9 @@
   .ln-row-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
   .ln-chips { display: flex; width: 100%; justify-content: center; flex-wrap: wrap; gap: 12px; }
   .ln-fav-hint { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; color: var(--ink-muted); align-self: center; }
+  /* Kronos disables native link dragging globally. Only favorites opt in. */
+  .ln-chip[draggable="true"] { -webkit-user-drag: element; user-select: none; }
+  .ln-chip.drop-target { outline: 2px solid var(--focus); }
   .ln-chip-wrap { width: min(176px, calc(50% - 6px)); min-width: 0; position: relative; animation: ln-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 30ms); }
   .ln-card-wrap { position: relative; display: flex; min-width: 0; }
   .ln-card-wrap > .ln-card { flex: 1; min-width: 0; padding-right: 44px; }
