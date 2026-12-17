@@ -2,7 +2,7 @@
   import { onNavigate } from '$app/navigation';
   import { keyboardActions, installKeyNav, pageTransition } from '@aelytud/kronos-ui';
   import '../app.css';
-  import { constellation } from '$lib/constellation.js';
+  import { horizon } from '$lib/constellation.js';
   import { untrack, type Snippet } from 'svelte';
   import { page } from '$app/state';
   import {
@@ -75,7 +75,7 @@
 {:else}
   <div class="al-frame">
     <div class="al-sheet">
-      <div class="al-ground" aria-hidden="true"><AsciiLayer variant={constellation} strength={0.36} /></div>
+      <div class="al-ground" aria-hidden="true"><AsciiLayer variant={horizon} cell={11} strength={0.4} /></div>
       <header class="al-top">
         <a class="al-brand" href="/">
           <img src="/logo.svg" alt="" width="32" height="32" />

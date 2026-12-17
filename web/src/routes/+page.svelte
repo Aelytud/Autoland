@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { aurora } from '$lib/constellation.js';
   import {
     Badge,
     BrandIconPicker,
@@ -504,7 +505,7 @@
         const neighbor = pinned[i + (e.key === 'ArrowLeft' ? -1 : 1)];
         if (neighbor) movePin(a.id, neighbor.id);
       }} href={a.launchUrl} target={linkTarget} rel={linkRel} onclick={() => recordLaunch(a.id)}>
-      <span class="ln-chip-logo">{@render logo(a, 60)}</span>
+      <span class="ln-chip-logo">{@render logo(a, isCompact ? 32 : 60)}</span>
       <span class="ln-chip-name">{a.name}</span>
     </a>
     <button type="button" class="ln-star is-chip" aria-keyshortcuts="F" class:is-on={isPinned(a.id)} aria-pressed={isPinned(a.id)} aria-label={isPinned(a.id) ? `Remove ${a.name} from favorites` : `Add ${a.name} to favorites`} title={isPinned(a.id) ? 'Remove from favorites' : 'Add to favorites'} onclick={() => star(a)}>
@@ -516,7 +517,7 @@
 <ContextMenu itemsFor={menuFor}>
   <div class="ln" class:is-compact={isCompact}>
     <header class="ln-head" class:has-banner={hasBanner}>
-      {#if hasBanner}<div class="ln-banner" aria-hidden="true">{#if prefs.wallpaper === 'ascii'}<AsciiLayer variant="hill" strength={0.28} interactive />{:else}<WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} />{/if}</div>
+      {#if hasBanner}<div class="ln-banner" class:aurora={prefs.wallpaper === 'ascii'} aria-hidden="true">{#if prefs.wallpaper === 'ascii'}<AsciiLayer variant={aurora} ink="rgb(153 246 228)" cell={11} strength={0.84} interactive />{:else}<WallpaperArt kind={prefs.wallpaper} image={prefs.customImage} />{/if}</div>
       {:else}<div class="ln-sand" aria-hidden="true"><AsciiLayer variant="sand" strength={0.14} interactive /></div>{/if}
       <button type="button" class="ln-custom" onclick={() => (customizing = true)}><Icon name="sliders" size={14} />Customize</button>
       {#if greetingEnabled}
@@ -528,7 +529,7 @@
       {/if}
       <label class="ln-search">
         <Icon name="search" size={18} />
-        <input bind:this={searchEl} bind:value={query} aria-keyshortcuts="C" type="search" placeholder="What do you want to do? Try “photos” or “passwords”" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
+        <input bind:this={searchEl} bind:value={query} aria-keyshortcuts="C" type="search" placeholder="Search apps" aria-label="What do you want to do?" autocomplete="off" spellcheck="false" onkeydown={onSearchKey} />
         {#if query && results.length}<span class="ln-hint">↵ opens</span>{:else}<kbd class="u-kbd">/</kbd>{/if}
       </label>
       {#if portal && portal.healthEnabled && !query.trim() && prefs.showStatus && showStatusSummary && statusLine}
@@ -701,7 +702,7 @@
       <div class="cz-walls">
         {#each WALLPAPERS as w (w.value)}
           <button type="button" class="cz-wall" class:is-on={prefs.wallpaper === w.value} aria-pressed={prefs.wallpaper === w.value} onclick={() => savePrefs({ wallpaper: w.value })}>
-            <span class="cz-thumb">{#if w.value === 'ascii'}<span class="cz-ascii-prev">::: ::</span>{:else if w.value !== 'none'}<WallpaperArt kind={w.value} thumb />{/if}</span>
+            <span class="cz-thumb">{#if w.value === 'ascii'}<span class="cz-ascii-prev">.:+=-:.</span>{:else if w.value !== 'none'}<WallpaperArt kind={w.value} thumb />{/if}</span>
             <span>{w.label}</span>
           </button>
         {/each}
@@ -824,6 +825,7 @@
   .ln { display: flex; flex-direction: column; gap: 44px; max-width: 1080px; margin: 0 auto; padding: 24px 32px 56px; }
   .ln-head { position: relative; display: flex; flex-direction: column; align-items: center; padding: 44px 24px 36px; border-radius: 20px; text-align: center; isolation: isolate; }
   .ln-head.has-banner { padding: 64px 24px 40px; overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); }
+  .ln-banner.aurora, .cz-ascii-prev { background: linear-gradient(125deg, rgb(18 60 70), rgb(17 24 46) 52%, rgb(65 49 106)); color: rgb(153 246 228); }
   .ln-banner { position: absolute; inset: 0; z-index: -2; }
   /* Without a banner: a still grain at the edges of the header that the pointer stirs up. */
   .ln-sand { position: absolute; inset: 0; z-index: -2; border-radius: inherit; overflow: hidden; mask-image: radial-gradient(ellipse 70% 90% at 50% 50%, transparent 35%, black 95%); }
@@ -894,7 +896,7 @@
   .ln-where a:hover { background: var(--bg-000); }
   .ln-where a em { font-style: normal; font-weight: 400; font-size: 14px; color: var(--ink-subtle); }
 
-  .ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .ln-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
   .ln-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px 44px 16px 16px; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; transition: box-shadow 120ms ease, background-color 120ms ease; }
   .ln-card:hover, .ln-card.is-active { background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--ink-subtle); }
   .ln-card:focus-visible, .ln-chip:focus-visible, .ln-where a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -915,6 +917,12 @@
 
   .ln.is-compact .ln-cards { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
   .ln.is-compact .ln-card { align-items: center; padding: 10px 44px 10px 12px; }
+  .ln.is-compact .ln-chips { gap: 8px; }
+  .ln.is-compact .ln-chip-wrap { width: min(220px, calc(50% - 4px)); }
+  .ln.is-compact .ln-chip { flex-direction: row; min-height: 54px; padding: 10px 40px 10px 12px; gap: 9px; }
+  .ln.is-compact .ln-chip-logo { flex: none; }
+  .ln.is-compact .ln-chip-name { font-size: 14px; text-align: left; }
+  @media (max-width: 480px) { .ln.is-compact .ln-chip-wrap { width: 100%; } }
   .ln.is-compact .ln-star { top: 50%; right: 8px; transform: translateY(-50%); }
   .ln.is-compact .ln-what { display: none; }
   .ln.is-compact .ln-via { margin-top: 0; }
