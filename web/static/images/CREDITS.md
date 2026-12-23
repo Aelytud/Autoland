@@ -5,7 +5,7 @@ Credited here anyway. `*-sm.jpg` is the same photo at 640px.
 
 | File | Photographer | Source |
 |---|---|---|
-| meadow.jpg | @davealmine | https://unsplash.com/photos/9d33wIMMzoE |
-| lake.jpg | @kreatimont | https://unsplash.com/photos/YZfmf4Lh5kg |
-| dusk.jpg | @joy_lak | https://unsplash.com/photos/Oa0xDOXCyKo |
 | forest.jpg | @maritaextrabold | https://unsplash.com/photos/ugnrXk1129g |
+| peaks.jpg | Lee Roylland | https://unsplash.com/photos/dfZbts6B4yw |
+| ocean.jpg | Viktor Jakovlev | https://unsplash.com/photos/mtNweauBsMQ |
+| stars.jpg | ahmadreza sajadi | https://unsplash.com/photos/55xd_uiUYEE |

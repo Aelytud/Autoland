@@ -22,22 +22,3 @@ export const horizon = register({
     }
   }
 });
-
-export const aurora = register({
-  id: 'portal-aurora', name: 'Aurora', idea: 'Ribbons of light bend around the pointer.',
-  interactive: true,
-  frame(put, cols, rows, t, _state, _rnd, ptr) {
-    for (let x = 0; x < cols; x++) {
-      const u = x / cols;
-      const glow = Math.abs(u - 0.5) * 1.6 + 0.2;
-      for (let band = 0; band < 3; band++) {
-        const phase = u * 8 + t * 0.32 + band * 0.75;
-        const center = rows * (0.32 + band * 0.18 + Math.sin(phase) * 0.2 + Math.cos(u * 14 - t * 0.2) * 0.09);
-        const bend = ptr.on * (ptr.y - center) * Math.exp(-Math.abs(ptr.x - x) / 14) * 0.5;
-        for (let k = -3; k <= 3; k++) {
-          put(x, center + bend + k, '.:-=+:.'[k + 3]!, glow * (1 - Math.abs(k) / 4));
-        }
-      }
-    }
-  }
-});

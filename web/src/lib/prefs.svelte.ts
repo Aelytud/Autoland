@@ -1,7 +1,8 @@
 // How this person likes their start page. Kept in the browser: it is a matter of taste,
 // not something an admin manages.
 
-export type Wallpaper = 'none' | 'ascii' | 'meadow' | 'lake' | 'dusk' | 'forest' | 'custom';
+export type Wallpaper = 'none' | 'forest' | 'peaks' | 'ocean' | 'stars' | 'custom';
+const KNOWN: readonly unknown[] = ['none', 'forest', 'peaks', 'ocean', 'stars', 'custom'];
 
 export interface Prefs {
   wallpaper: Wallpaper;
@@ -19,7 +20,7 @@ export interface Prefs {
 }
 
 const KEY = 'autoland:prefs';
-const DEFAULTS: Prefs = { wallpaper: 'meadow', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: null, hidden: [], openIn: 'new' };
+const DEFAULTS: Prefs = { wallpaper: 'forest', customImage: null, showWhere: true, showStatus: true, showQuick: true, showAdmin: true, compact: null, hidden: [], openIn: 'new' };
 
 function read(): Prefs {
   try {
@@ -27,6 +28,7 @@ function read(): Prefs {
     return {
       ...DEFAULTS,
       ...parsed,
+      wallpaper: parsed.wallpaper && KNOWN.includes(parsed.wallpaper) ? parsed.wallpaper : DEFAULTS.wallpaper,
       compact: typeof parsed.compact === 'boolean' ? parsed.compact : null,
       hidden: Array.isArray(parsed.hidden) ? parsed.hidden.filter((h): h is string => typeof h === 'string') : [],
       openIn: parsed.openIn === 'same' ? 'same' : 'new'
