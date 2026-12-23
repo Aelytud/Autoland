@@ -665,7 +665,7 @@
               {/each}
             </ul>
           {:else if canManageGuides}
-            <p class="ln-fav-hint">No custom group guides yet. Click <strong>Manage</strong> to add shared spots (e.g. group Immich albums, Halcyon servers, or Seafile storage) per Authentik group.</p>
+            <p class="ln-fav-hint"><span>No custom group guides yet. Click <strong>Manage</strong> to add shared spots, for example Immich albums, Halcyon servers or Seafile storage, per Authentik group.</span></p>
           {/if}
         </section>
       {/if}

@@ -51,7 +51,7 @@
   const accountMenu = $derived<MenuItem[]>([
     ...(settings?.portal.authentikUserSettingsUrl ? [{ label: 'Account settings', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikUserSettingsUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
     ...(settings?.portal.authentikAdminUrl ? [{ label: 'Authentik admin', hint: 'Authentik', onSelect: () => window.open(settings?.portal.authentikAdminUrl ?? '', '_blank', 'noopener,noreferrer') }] : []),
-    ...(session.canViewAccess ? [{ label: 'Access & Groups', onSelect: () => (window.location.href = '/access') }] : []),
+    ...(session.canViewAccess ? [{ label: 'Access & groups', onSelect: () => (window.location.href = '/access') }] : []),
     ...(session.user && session.user.method !== 'dev' ? [{ separator: true }, { label: 'Sign out', onSelect: () => void session.logout() }] : [])
   ]);
 
@@ -83,7 +83,7 @@
           {#if domain}<span class="al-domain">{domain}</span>{/if}
         </a>
         <div class="al-top-right">
-          <AccountPanel placement="topbar" name={session.user?.displayName ?? session.user?.username ?? 'Signed in'} items={accountMenu} />
+          <AccountPanel placement="topbar" name={session.user?.displayName ?? session.user?.username ?? 'Signed in'} email={session.user?.email ?? undefined} items={accountMenu} />
         </div>
       </header>
       <main class="al-content">
