@@ -851,7 +851,7 @@
 <style>
   .ln { display: flex; flex-direction: column; gap: var(--space-12); max-width: 1080px; margin: 0 auto; padding: var(--space-6) var(--space-8) var(--space-12); }
   .ln-head { position: relative; display: flex; flex-direction: column; align-items: center; padding: var(--space-12) var(--space-6) var(--space-8); border-radius: var(--radius-lg); text-align: center; isolation: isolate; }
-  .ln-head.has-banner { padding: calc(var(--space-12) + var(--space-4)) var(--space-6) calc(var(--space-8) + var(--space-2)); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong); }
+  .ln-head.has-banner { padding: calc(var(--space-12) + var(--space-4)) var(--space-6) calc(var(--space-8) + var(--space-2)); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line-strong); }
   .ln-banner { position: absolute; inset: 0; z-index: -2; }
   /* Without a banner: a still grain at the edges of the header that the pointer stirs up. */
   .ln-sand { position: absolute; inset: 0; z-index: -2; border-radius: inherit; overflow: hidden; mask-image: radial-gradient(ellipse 70% 90% at 50% 50%, transparent 35%, black 95%); }
