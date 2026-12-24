@@ -4,6 +4,7 @@
     BrandIconPicker,
     BrandMark,
     Button,
+    RefreshButton,
     Callout,
     ConfirmDialog,
     ContextMenu,
@@ -595,7 +596,7 @@
     {:else if !apps.length}
       <EmptyState title="No apps yet" description="Apps you may open in Authentik show up here, and bookmarks your admin adds.">
         {#snippet action()}
-          {#if canRefresh}<Button icon="refresh" loading={refreshing} onclick={() => void loadPortal(true)}>Check again</Button>{/if}
+          {#if canRefresh}<RefreshButton loading={refreshing} onrefresh={() => loadPortal(true)}>Check again</RefreshButton>{/if}
         {/snippet}
       </EmptyState>
       {#if settings?.widgets.keto.enabled}
