@@ -7,7 +7,7 @@
   import { page } from '$app/state';
   import {
     AsciiLayer,
-    AccountPanel,
+    LauncherFrame,
     ToastViewport,
     initKronosTheme,
     type MenuItem
@@ -73,44 +73,9 @@
 {#if onLogin}
   {@render children()}
 {:else}
-  <div class="al-frame">
-    <div class="al-sheet">
-      <div class="al-ground" aria-hidden="true"><AsciiLayer variant={horizon} cell={11} strength={0.4} /></div>
-      <header class="al-top">
-        <a class="al-brand" href="/">
-          <img src="/logo.svg" alt="" width="32" height="32" />
-          <span>Autoland</span>
-          {#if domain}<span class="al-domain">{domain}</span>{/if}
-        </a>
-        <div class="al-top-right">
-          <AccountPanel placement="topbar" name={session.user?.displayName ?? session.user?.username ?? 'Signed in'} email={session.user?.email ?? undefined} items={accountMenu} />
-        </div>
-      </header>
-      <main class="al-content">
-        {@render children()}
-      </main>
-    </div>
-  </div>
+  <LauncherFrame name="Autoland" sub={domain} principal={session.user} accountItems={accountMenu} groundHeight="56%">
+    {#snippet ground()}<AsciiLayer variant={horizon} cell={11} strength={0.4} />{/snippet}
+    {@render children()}
+  </LauncherFrame>
   <ToastViewport />
 {/if}
-
-<style>
-  .al-frame {
-    --al-frame: color-mix(in srgb, var(--bg-000) 72%, black);
-    position: fixed;
-    inset: 0;
-    padding: var(--space-1);
-    background: var(--al-frame);
-  }
-  :global([data-theme='light']) .al-frame { --al-frame: color-mix(in srgb, var(--bg-000) 94%, var(--ink)); }
-  .al-sheet { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; border-radius: var(--radius-lg); background: var(--bg-000); box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
-  .al-ground { position: absolute; inset: auto 0 0; height: 56%; z-index: 0; pointer-events: none; -webkit-mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); mask-image: linear-gradient(to top, black 0%, black 42%, transparent 100%); }
-  .al-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 52px; flex: none; padding: 0 var(--space-4) 0 var(--space-5); }
-  .al-brand { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; text-decoration: none; border-radius: var(--radius-sm); }
-  .al-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-  .al-brand img { border-radius: var(--radius-md); }
-  .al-domain { margin-left: calc(var(--space-1) * -1); font-weight: 400; color: var(--ink-subtle); }
-  .al-domain::before { content: '·'; margin-right: var(--space-2); color: var(--ink-subtle); }
-  .al-top-right { display: flex; align-items: center; gap: var(--space-2); }
-  .al-content { position: relative; z-index: 1; flex: 1; min-height: 0; overflow: auto; }
-</style>

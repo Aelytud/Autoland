@@ -12,6 +12,7 @@
     EmptyState,
     ErrorState,
     Icon,
+    LogoImage,
     ListSkeleton,
     AsciiLayer,
     brandIcon,
@@ -29,7 +30,7 @@
     errorMessage
   } from '@aelytud/kronos-ui';
   import WallpaperArt from '$lib/components/WallpaperArt.svelte';
-  import AppLogo, { logoCandidates } from '$lib/components/AppLogo.svelte';
+  import { logoCandidates } from '$lib/logos.js';
   import { pictureToDataUrl, prefs, resetPrefs, savePrefs, type Wallpaper } from '$lib/prefs.svelte.js';
   import { portalApi } from '$lib/api/portal.js';
   import KetoWidget from '$lib/components/KetoWidget.svelte';
@@ -447,7 +448,7 @@
     {#if customChoice}
       <BrandMark icon={customChoice} size={Math.round(px * 0.5)} />
     {:else}
-      <AppLogo sources={logoCandidates(a, icon?.slug, a.iconUrl ? iconUrlForTheme(a.iconUrl, iconTheme) : null)} size={Math.round(px * 0.62)} dark={iconTheme === 'dark'}>
+      <LogoImage sources={logoCandidates(a, icon?.slug, a.iconUrl ? iconUrlForTheme(a.iconUrl, iconTheme) : null)} size={Math.round(px * 0.62)} dark={iconTheme === 'dark'}>
         {#snippet fallback()}
           {#if icon}
             <BrandMark {icon} size={Math.round(px * 0.5)} />
@@ -457,7 +458,7 @@
             <span class="ln-letters">{a.name.slice(0, 2)}</span>
           {/if}
         {/snippet}
-      </AppLogo>
+      </LogoImage>
     {/if}
   </span>
 {/snippet}
@@ -563,7 +564,7 @@
     {:else if query.trim()}
       {#if results.length || guideResults.length}
         {#if results.length}
-          <div class="ln-cards" role="listbox" aria-label="Matches">
+          <div class="ln-cards" role="group" aria-label="Matches">
             {#each results as x, i (x.a.id)}{@render card(x, i === cursor)}{/each}
           </div>
         {/if}

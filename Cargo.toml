@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.8"
+version = "0.9.9"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/Aelytud/Autoland"
@@ -25,11 +25,11 @@ autoland-server = { path = "crates/autoland-server" }
 
 # Kronos platform. Released apps use the git tag; for unreleased KronosUI changes switch to
 # `path = "../KronosUI/crates/<crate>"` temporarily (see KronosUI/docs/platform/delivery.md).
-kronos-telemetry = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
-kronos-config = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1", features = ["reload"] }
-kronos-http = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
-kronos-auth = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
-kronos-rbac = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.2.1" }
+kronos-telemetry = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.13.0" }
+kronos-config = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.13.0", features = ["reload"] }
+kronos-http = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.13.0" }
+kronos-auth = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.13.0" }
+kronos-rbac = { git = "https://github.com/Aelytud/KronosUI", tag = "v0.13.0" }
 
 # Async & web
 tokio = { version = "1.54", features = ["full"] }
