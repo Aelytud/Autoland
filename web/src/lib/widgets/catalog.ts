@@ -5,11 +5,12 @@ import type { Widget } from '$lib/home.js';
 import type { PortalApp } from '$lib/types/portal.js';
 
 export type WidgetKind =
-  | 'clock' | 'calendar' | 'countdown' | 'search'
+  | 'greeting' | 'clock' | 'calendar' | 'timer' | 'countdown' | 'search'
   | 'app' | 'apps' | 'links' | 'status'
   | 'weather' | 'feed' | 'cluster'
   | 'halcyon' | 'homemanager' | 'acheron' | 'keto'
-  | 'note' | 'todo' | 'picture' | 'page';
+  | 'note' | 'todo' | 'picture' | 'page'
+  | 'heading' | 'drawing';
 
 export interface WidgetStyle {
   value: string;
@@ -27,22 +28,29 @@ export interface WidgetType extends WidgetOption {
   styles: WidgetStyle[];
   /** Has a line with its name on top. */
   hasTitle?: boolean;
+  /** Settings a new one starts with. */
+  start?: Record<string, unknown>;
 }
 
-const style = (value: string, label: string, minW: number, minH: number, w: number, h: number): WidgetStyle => ({ value, label, minW, minH, w, h });
-const type = (kind: WidgetKind, group: string, label: string, description: string, styles: WidgetStyle[], hasTitle = true): WidgetType => ({ kind, group, label, description, styles, hasTitle, w: styles[0]!.w, h: styles[0]!.h });
+/** Sizes below are given in steps of 72 px; the grid has three rows for each. */
+const ROWS = 3;
+const style = (value: string, label: string, minW: number, minH: number, w: number, h: number): WidgetStyle => ({ value, label, minW, minH: minH * ROWS, w, h: h * ROWS });
+const type = (kind: WidgetKind, group: string, label: string, description: string, styles: WidgetStyle[], hasTitle = true, start: Record<string, unknown> = {}): WidgetType => ({ start, kind, group, label, description, styles, hasTitle, w: styles[0]!.w, h: styles[0]!.h });
 
 const EVERYDAY = 'Everyday';
 const APPS = 'Apps and links';
 const NEWS = 'What is going on';
 const SERVICES = 'From your apps';
 const YOURS = 'Your own things';
+const DECOR = 'For the look of the page';
 
 export const WIDGETS: WidgetType[] = [
+  type('greeting', EVERYDAY, 'Greeting', 'Says hello, with the date below. For pages without a header.', [style('start', 'Left', 3, 1, 6, 2), style('center', 'Centered', 3, 1, 12, 2)], false, { frame: 'plain' }),
   type('clock', EVERYDAY, 'Clock', 'Digital or with hands, or the time in several places.', [style('digits', 'Digital', 2, 1, 3, 2), style('hands', 'With hands', 2, 2, 3, 3), style('zones', 'Several places', 2, 2, 4, 3)], false),
   type('calendar', EVERYDAY, 'Calendar', 'The month, this week or just today.', [style('month', 'Month', 3, 5, 4, 5), style('week', 'Week', 3, 2, 4, 2), style('day', 'Today', 2, 2, 2, 2)], false),
   type('weather', EVERYDAY, 'Weather', 'Now, the next hours and the next days.', [style('auto', 'As much as fits', 2, 2, 4, 3), style('now', 'Now', 2, 2, 3, 2), style('hours', 'Next hours', 3, 2, 5, 3), style('days', 'Next days', 2, 3, 3, 5)], false),
   type('countdown', EVERYDAY, 'Countdown', 'Days until a birthday, a holiday or a release.', [style('days', 'Days', 2, 2, 3, 2), style('exact', 'To the minute', 3, 2, 4, 2), style('list', 'Several days', 2, 2, 4, 3)], false),
+  type('timer', EVERYDAY, 'Timer', 'Counts down for tea, laundry or a stretch of work.', [style('digits', 'Digits', 2, 2, 3, 2), style('ring', 'Ring', 2, 2, 3, 3)], false),
   type('search', EVERYDAY, 'Web search', 'Search the web with the engine you like.', [style('field', 'Field', 3, 1, 6, 1)], false),
   type('app', APPS, 'One app', 'One app, as large as you like.', [style('tile', 'Tile', 1, 2, 2, 2), style('row', 'Row', 2, 1, 3, 1), style('card', 'With description', 3, 2, 4, 2)], false),
   type('apps', APPS, 'Several apps', 'Favorites, recently opened ones or your own choice.', [style('icons', 'Logos', 2, 2, 4, 3), style('list', 'List', 2, 2, 3, 4)]),
@@ -57,7 +65,9 @@ export const WIDGETS: WidgetType[] = [
   type('note', YOURS, 'Note', 'A piece of paper to write on.', [style('normal', 'Normal text', 2, 2, 4, 3), style('large', 'Large text', 2, 2, 4, 3), style('mono', 'Typewriter', 2, 2, 4, 3)]),
   type('todo', YOURS, 'To-do list', 'Things to tick off.', [style('list', 'List', 2, 2, 4, 4)]),
   type('picture', YOURS, 'Picture', 'A photo of your own.', [style('cover', 'Fill the frame', 1, 1, 4, 4), style('contain', 'Show all of it', 1, 1, 4, 4)], false),
-  type('page', YOURS, 'Web page', 'Another page inside this one, if it allows that.', [style('frame', 'Page', 3, 3, 8, 6)])
+  type('page', YOURS, 'Web page', 'Another page inside this one, if it allows that.', [style('frame', 'Page', 3, 3, 8, 6)]),
+  type('heading', DECOR, 'Heading', 'A title for what stands below it.', [style('large', 'Large', 2, 1, 12, 1), style('small', 'Small', 2, 1, 12, 1), style('line', 'With a line', 2, 1, 12, 1)], false, { frame: 'plain' }),
+  type('drawing', DECOR, 'Drawing', 'A moving picture made of characters.', [style('fill', 'Drawing', 1, 1, 6, 3)], false)
 ];
 
 export const typeOf = (kind: string): WidgetType | undefined => WIDGETS.find((w) => w.kind === kind);

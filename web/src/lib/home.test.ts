@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SECTIONS, arrange, clean, defaults, mapPictures, moveItem, picture, placeApp } from './home.ts';
+import { SECTIONS, arrange, clean, defaults, layOut, mapPictures, moveItem, picture, placeApp } from './home.ts';
 
 test('anything that is no document becomes the default page', () => {
   for (const raw of [null, undefined, 1, 'x', [], true]) assert.deepEqual(clean(raw), defaults());
@@ -30,7 +30,7 @@ test('an own picture of the first version stays the background', () => {
 });
 
 test('wrong values fall back one by one', () => {
-  const home = clean({ version: 2, background: { source: 'art', dim: 900, blur: -4, colors: ['red', '#112233'], picture: 'javascript:alert(1)' }, header: { text: 'x'.repeat(500), clock: 'big' }, width: 3, widgets: [{ id: 'a', kind: 'note', w: 99, h: 0, config: { text: 'hi' } }, { id: 'a', kind: 'note' }, { kind: 'note' }, 7] });
+  const home = clean({ version: 2, grid: 1, background: { source: 'art', dim: 900, blur: -4, colors: ['red', '#112233'], picture: 'javascript:alert(1)' }, header: { text: 'x'.repeat(500), clock: 'big' }, width: 3, widgets: [{ id: 'a', kind: 'note', w: 99, h: 0, config: { text: 'hi' } }, { id: 'a', kind: 'note' }, { kind: 'note' }, 7] });
   assert.equal(home.background.source, 'art');
   assert.equal(home.background.dim, 90);
   assert.equal(home.background.blur, 0);
@@ -94,4 +94,48 @@ test('moving keeps every item', () => {
   assert.deepEqual(moveItem([1, 2, 3], 0, 2), [2, 3, 1]);
   assert.deepEqual(moveItem([1, 2, 3], 2, 0), [3, 1, 2]);
   assert.deepEqual(moveItem([1, 2, 3], 1, 5), [1, 2, 3]);
+});
+
+const overlaps = (list: { x?: number; y?: number; w: number; h: number }[]) => list.some((a, i) => list.some((b, j) => i < j && a.x! < b.x! + b.w && b.x! < a.x! + a.w && a.y! < b.y! + b.h && b.y! < a.y! + a.h));
+
+test('a page from before the shared grid keeps its look', () => {
+  const home = clean({
+    version: 2,
+    sections: [{ id: 'favorites' }, { id: 'widgets' }, { id: 'recent' }],
+    widgets: [{ id: 'a', kind: 'note', w: 8, h: 2 }, { id: 'b', kind: 'note', w: 6, h: 3 }, { id: 'c', kind: 'note', w: 4, h: 1 }]
+  });
+  assert.equal(home.grid, 1);
+  assert.deepEqual(home.widgets.map((w) => w.h), [6, 9, 3]);
+  // The small one fills the hole beside the first, as it did.
+  assert.deepEqual(home.widgets.map((w) => w.x), [0, 0, 8]);
+  const y = (id: string) => home.sections.find((s) => s.id === id)!.y!;
+  assert.ok(y('favorites') < home.widgets[0]!.y! && home.widgets[1]!.y! < y('recent'));
+  assert.ok(!overlaps([...home.sections, ...home.widgets]));
+  assert.ok(!home.sections.some((s) => (s.id as string) === 'widgets'));
+  // Taking it over twice changes nothing more.
+  assert.deepEqual(clean(JSON.parse(JSON.stringify(home))), home);
+});
+
+test('widgets that were hidden come back at the end, untouched ones not at all', () => {
+  const hidden = { id: 'widgets', isShown: false };
+  const own = clean({ version: 2, sections: [hidden], widgets: [{ id: 'a', kind: 'note', w: 4, h: 2, config: { text: 'hi' } }] });
+  assert.ok(own.widgets[0]!.y! >= Math.max(...own.sections.map((s) => s.y!)));
+  const before = [{ id: 'weather', kind: 'weather', w: 4, h: 2, config: {} }, { id: 'calendar', kind: 'calendar', w: 4, h: 2, config: { style: 'week' } }, { id: 'status', kind: 'status', w: 4, h: 2, config: {} }];
+  assert.deepEqual(clean({ version: 2, sections: [hidden], widgets: before }).widgets, []);
+});
+
+test('places are kept, half ones are not', () => {
+  const home = clean({ version: 2, grid: 1, keepsGaps: true, sections: [{ id: 'watch', x: 6, y: 40, w: 6, h: 12, order: 2 }, { id: 'more', x: 3, w: 1 }], widgets: [{ id: 'a', kind: 'note', w: 3, h: 7, x: 99, y: -4 }, { id: 'b', kind: 'note', y: 3 }] });
+  const { x, y, w, h, order } = home.sections.find((s) => s.id === 'watch')!;
+  assert.deepEqual({ x, y, w, h, order }, { x: 6, y: 40, w: 6, h: 12, order: 2 });
+  const more = home.sections.find((s) => s.id === 'more')!;
+  assert.ok(!('x' in more) && more.w === 3);
+  assert.deepEqual([home.widgets[0]!.x, home.widgets[0]!.y, home.widgets[0]!.h], [11, 0, 7]);
+  assert.ok(!('y' in home.widgets[1]!));
+  assert.equal(home.keepsGaps, true);
+});
+
+test('a fresh layout covers nothing', () => {
+  const { sections, widgets } = layOut(defaults().sections, Array.from({ length: 9 }, (_, i) => ({ id: `${i}`, kind: 'note', title: '', w: 1 + ((i * 5) % 12), h: 3 + i, config: {} })), 3);
+  assert.ok(!overlaps([...sections, ...widgets]));
 });

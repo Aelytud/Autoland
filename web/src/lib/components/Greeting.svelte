@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Icon } from '@aelytud/kronos-ui';
   import type { Snippet } from 'svelte';
+  import { greet } from '$lib/greeting.js';
   import type { Background as Ground, Header } from '$lib/home.js';
   import { clock } from '$lib/widgets/live.svelte.js';
   import Background, { hasBackground, headerVeil } from './Background.svelte';
@@ -23,35 +24,29 @@
   let { header: h, background, person, title, subtitle, greets, hour12, status, search, tools }: Props = $props();
 
   const time = clock(() => 60_000);
-  const part = $derived.by(() => {
-    const hour = time.now.getHours();
-    return hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  });
   const isGreeting = $derived(h.greets && greets);
-  const headline = $derived.by(() => {
-    if (!isGreeting) return title;
-    if (h.text.trim()) return h.text.replaceAll('{greeting}', part).replaceAll('{name}', person).trim();
-    return person ? `${part}, ${person}` : part;
-  });
+  const headline = $derived(isGreeting ? greet(time.now, person, h.text) : title);
   const day = $derived(new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(time.now));
   const hm = $derived(new Intl.DateTimeFormat(undefined, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12 }).format(time.now));
   const line = $derived([h.date ? day : '', h.clock === 'line' ? hm : ''].filter(Boolean).join(', '));
 
-  const hasPicture = $derived(background.scope === 'header' && hasBackground(background));
+  const hasPicture = $derived(h.size !== 'none' && background.scope === 'header' && hasBackground(background));
   const veil = $derived(hasPicture ? headerVeil(background) : null);
 </script>
 
 <header class="gr is-{h.size} is-{h.align}" class:has-picture={hasPicture} class:on-dark={veil?.isDark} class:on-light={veil && !veil.isDark}>
   {#if hasPicture}<div class="gr-ground" aria-hidden="true"><Background {background} align={h.align} /></div>{/if}
   <div class="gr-tools">{@render tools()}</div>
+  {#if h.size === 'none'}<h1 class="u-sr-only">{title}</h1>{:else}
   <div class="gr-text">
     {#if h.clock === 'large'}<time class="gr-clock">{hm}</time>{/if}
     {#if line}<p class="gr-line">{line}</p>{/if}
     <h1>{headline}</h1>
     {#if !isGreeting && subtitle}<p class="gr-line">{subtitle}</p>{/if}
   </div>
+  {/if}
   {#if search}<div class="gr-search">{@render search()}</div>{/if}
-  {#if h.status && status}<p class="gr-status is-{status.tone}">{status.text}</p>{/if}
+  {#if h.size !== 'none' && h.status && status}<p class="gr-status is-{status.tone}">{status.text}</p>{/if}
 </header>
 
 <style>
@@ -78,6 +73,9 @@
   .is-medium h1 { font-size: 26px; line-height: 32px; }
   .is-medium .gr-clock { font-size: 56px; }
 
+  .gr.is-none { flex-direction: row; justify-content: flex-end; gap: var(--space-3); padding: 0; }
+  .is-none .gr-tools { position: static; order: 2; }
+
   /* One line where there is room for it. */
   .gr.is-small { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) auto; align-items: center; gap: var(--space-2) var(--space-6); padding-block: var(--space-3); text-align: left; }
   .gr.is-small:not(.has-picture) { padding: 0; }
@@ -97,6 +95,6 @@
     .is-small .gr-tools :global(button span) { display: none; }
     .gr { padding-inline: var(--space-4); }
     h1 { font-size: 28px; line-height: 34px; }
-    .gr:not(.is-small, .has-picture) { padding-inline: 0; }
+    .gr:not(.is-small, .is-none, .has-picture) { padding-inline: 0; }
   }
 </style>

@@ -1,8 +1,11 @@
 <script lang="ts">
-  /** The person's widgets on a grid; in edit mode they move, resize, double, change and go. */
-  import { Button, DashboardGrid, WidgetPicker, pushToast, pushUndo, type MenuItem } from '@aelytud/kronos-ui';
-  import { tick, untrack } from 'svelte';
-  import { MAX_WIDGETS, moveItem, type Widget } from '$lib/home.js';
+  /**
+   * The page itself: sections and widgets on one grid. In edit mode they move, resize and go,
+   * widgets also double and change.
+   */
+  import { Button, DashboardGrid, WidgetPicker, placeCards, pushToast, pushUndo, type MenuItem } from '@aelytud/kronos-ui';
+  import { tick, untrack, type Snippet } from 'svelte';
+  import { COLUMNS, MAX_ROWS, MAX_WIDGETS, MIN_SECTION, rowsOf, sectionTitle, type Place, type Section, type Widget } from '$lib/home.js';
   import { change, duplicateWidget, forgetSteps, history, home, newId, redo, setContent, undo } from '$lib/state/home.svelte.js';
   import Shown, { type WidgetWorld } from './Widget.svelte';
   import WidgetForm from './WidgetForm.svelte';
@@ -14,20 +17,84 @@
     available: string[];
     isAdmin: boolean;
     editing: boolean;
+    /** The sections that have something to show. */
+    sections: Section[];
+    section: Snippet<[Section]>;
+    /** Opens the settings of one section, or the list of them. */
+    onsection: (id: string | null) => void;
   }
-  let { world, available, isAdmin, editing = $bindable() }: Props = $props();
+  let { world, available, isAdmin, editing = $bindable(), sections, section, onsection }: Props = $props();
 
   const types = $derived(usableTypes(world.apps, available, isAdmin));
   const canShow = (w: Widget) => types.some((t) => t.kind === w.kind);
-  const shown = $derived(home.widgets.filter(canShow).map((w) => ({ ...w, ...limitsOf(w) })));
+  interface Tile extends Place {
+    id: string;
+    w: number;
+    h: number;
+    minW: number;
+    minH?: number;
+    maxH?: number;
+    auto?: boolean;
+    widget?: Widget;
+    section?: Section;
+  }
+  /** Ids of sections and widgets may be the same. */
+  const idOf = (s: Section) => `section:${s.id}`;
+  const placeOf = ({ x, y, order }: Place): Place => ({ x, y, order });
+  const tiles = $derived<Tile[]>([
+    ...home.widgets.filter(canShow).map((w) => ({ id: w.id, ...placeOf(w), w: w.w, h: w.h, ...limitsOf(w), maxH: MAX_ROWS, widget: w })),
+    ...sections.map((s) => ({ id: idOf(s), ...placeOf(s), w: s.w, h: s.h, minW: MIN_SECTION, auto: true, section: s }))
+  ]);
+  const rows = $derived(rowsOf(home.spacing));
   const isFull = $derived(home.widgets.length >= MAX_WIDGETS);
 
-  function arrange(items: typeof shown): void {
-    // Widgets of an app that is out of reach right now keep their place in the document.
-    const next = items.map(({ minW: _w, minH: _h, ...w }) => w);
-    let at = 0;
-    const widgets = home.widgets.flatMap((w) => (canShow(w) ? (next[at] ? [next[at++]!] : []) : [w]));
-    change({ widgets });
+  /**
+   * Writes down where the tiles stand. What is not on the page right now, such as a widget of an
+   * app that is out of reach or an empty section, keeps its place; a tile that is gone was removed.
+   */
+  function arrange(items: Tile[]): void {
+    const now = new Map(items.map((t) => [t.id, t]));
+    const were = new Set(tiles.map((t) => t.id));
+    const moved = <T extends Place & { w: number; h: number }>(it: T, t: Tile): T => {
+      const next = { ...it, w: t.w, h: t.h };
+      if (t.x !== undefined && t.y !== undefined) Object.assign(next, { x: t.x, y: t.y });
+      if (t.order !== undefined) next.order = t.order;
+      return next;
+    };
+    change({
+      widgets: home.widgets.flatMap((w) => (now.has(w.id) ? [moved(w, now.get(w.id)!)] : were.has(w.id) ? [] : [w])),
+      sections: home.sections.map((s) => (now.has(idOf(s)) ? moved(s, now.get(idOf(s))!) : were.has(idOf(s)) ? { ...s, isShown: false } : s))
+    });
+  }
+
+  // --- Places, as they are on the screen -----------------------------------------------------------
+  let root = $state<HTMLDivElement | null>(null);
+  const cells = (): HTMLElement[] => [...(root?.querySelectorAll<HTMLElement>('.u-dgrid-cell') ?? [])];
+  const isStacked = (): boolean => root?.querySelector('.u-dgrid')?.classList.contains('is-stacked') ?? false;
+  /** The tiles with the size and place they really have; sections are as high as what they hold. */
+  function standing(): Tile[] {
+    const at = new Map(cells().map((el) => [el.dataset.id, el]));
+    return tiles.map((t) => {
+      const [y = 1, h = t.h] = at.get(t.id)?.style.gridRow.match(/\d+/g)?.map(Number) ?? [];
+      const [x = 1, w = t.w] = at.get(t.id)?.style.gridColumn.match(/\d+/g)?.map(Number) ?? [];
+      return { ...t, x: x - 1, y: y - 1, w, h };
+    });
+  }
+  /** Puts one tile somewhere, the others make room. */
+  function settle(list: Tile[], id: string): Tile[] {
+    const at = placeCards(list.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })), COLUMNS, { gravity: !home.keepsGaps, first: id });
+    return list.map((t) => ({ ...t, x: at.get(t.id)!.x, y: at.get(t.id)!.y }));
+  }
+  function moveTile(id: string, to: Partial<Tile>): void {
+    arrange(settle(standing().map((t) => (t.id === id ? { ...t, ...to } : t)), id));
+  }
+  /** In the single column of a phone. */
+  function shift(id: string, by: number): void {
+    const ids = cells().map((el) => el.dataset.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || !ids[from + by]) return;
+    ids.splice(from + by, 0, ...ids.splice(from, 1));
+    arrange(tiles.map((t) => ({ ...t, order: ids.indexOf(t.id) })));
   }
   $effect(() => {
     if (editing) untrack(forgetSteps);
@@ -68,11 +135,21 @@
   async function save(type: WidgetType): Promise<void> {
     const made = { kind: type.kind, title: title.trim(), w: type.w, h: type.h, config };
     const id = editingId ?? newId(type.kind);
-    change({ widgets: editingId ? home.widgets.map((w) => (w.id === id ? { id, ...made } : w)) : [...home.widgets, { id, ...made }] });
     const isNew = !editingId;
+    if (!isNew) change({ widgets: home.widgets.map((w) => (w.id === id ? { ...w, ...made } : w)) });
+    else change(addTo({ id, ...made }));
     open = false;
     picked = null;
     if (isNew) await reveal(id);
+  }
+  /** Where the person is looking, so nobody has to search for the new one. */
+  function addTo(w: Widget): Pick<typeof home, 'widgets' | 'sections'> {
+    if (isStacked() || !cells().length) return { widgets: [...home.widgets, w], sections: home.sections };
+    const top = cells().filter((el) => el.getBoundingClientRect().top > 60).map((el) => Number.parseInt(el.style.gridRow, 10) - 1);
+    const tile: Tile = { id: w.id, x: 0, y: top.length ? Math.min(...top) : 0, w: w.w, h: w.h, minW: 1, widget: w };
+    const at = new Map(settle([...standing(), tile], w.id).map((t) => [t.id, t]));
+    const put = <T extends Place>(it: T, id: string): T => (at.has(id) ? { ...it, x: at.get(id)!.x, y: at.get(id)!.y } : it);
+    return { widgets: [...home.widgets, w].map((x) => put(x, x.id)), sections: home.sections.map((s) => put(s, idOf(s))) };
   }
   async function reveal(id: string): Promise<void> {
     await tick();
@@ -81,7 +158,7 @@
     // The picker gives the focus back first.
     setTimeout(() => cell?.querySelector<HTMLElement>('.u-dgrid-handle')?.focus({ preventScroll: true }), 60);
   }
-  const draft = (type: WidgetType, isSet: boolean): Widget => ({ id: `draft-${type.kind}`, kind: type.kind, title: isSet ? title.trim() : '', w: type.w, h: type.h, config: isSet ? config : {} });
+  const draft = (type: WidgetType, isSet: boolean): Widget => ({ id: `draft-${type.kind}`, kind: type.kind, title: isSet ? title.trim() : '', w: type.w, h: type.h, config: isSet ? config : { ...type.start } });
   const nameOf = (w: Widget) => w.title || typeOf(w.kind)?.label || w.kind;
 
   // --- Menu and keys -----------------------------------------------------------------------------
@@ -90,51 +167,70 @@
     const copy = duplicateWidget(id);
     if (copy) void reveal(copy.id);
   }
-  function removed(w: Widget): void {
-    const { id, kind, title, w: width, h, config } = $state.snapshot(w) as Widget;
-    const at = home.widgets.findIndex((x) => x.id === id);
-    pushUndo(`${nameOf(w)} removed`, () => {
-      if (!home.widgets.some((x) => x.id === id)) change({ widgets: home.widgets.toSpliced(at < 0 ? home.widgets.length : at, 0, { id, kind, title, w: width, h, config }) });
-    });
+  const nameOfTile = (t: Tile) => (t.section ? sectionTitle(t.section) : t.widget ? nameOf(t.widget) : t.id);
+  /** Called before the tile leaves the document, while everything is still where it was. */
+  function removed(t: Tile): void {
+    const { widgets, sections } = $state.snapshot({ widgets: home.widgets, sections: home.sections });
+    pushUndo(`${nameOfTile(t)} removed`, () => {
+      // Back to its place, together with what moved up into it, unless more has changed since.
+      const others = widgets.filter((w) => w.id !== t.id);
+      const isSame = home.widgets.length === others.length && others.every((w) => home.widgets.some((x) => x.id === w.id));
+      if (isSame) change({ widgets: widgets.map((w) => ({ ...w, config: home.widgets.find((x) => x.id === w.id)?.config ?? w.config })), sections });
+      else if (t.section) change({ sections: home.sections.map((s) => (s.id === t.section!.id ? { ...s, isShown: true } : s)) });
+      else change({ widgets: [...home.widgets, widgets.find((w) => w.id === t.id)!] });
+    }, t.section ? 'It is still listed under Customize, Sections.' : undefined);
   }
-  const patch = (id: string, to: Partial<Widget>) => change({ widgets: home.widgets.map((w) => (w.id === id ? { ...w, ...to } : w)) });
+  function drop(t: Tile): void {
+    removed(t);
+    arrange(isStacked() ? tiles.filter((x) => x.id !== t.id) : settle(standing().filter((x) => x.id !== t.id), ''));
+  }
 
-  /** The right-click menu of a widget; the page opens it. */
+  /** The right-click menu of a tile; the page opens it. */
   export function menuFor(target: HTMLElement): MenuItem[] | null {
-    const id = target.closest<HTMLElement>('.u-dgrid-cell')?.dataset.id;
-    const at = home.widgets.findIndex((w) => w.id === id);
-    const w = home.widgets[at];
-    if (!w) return null;
-    const head: MenuItem[] = [{ heading: nameOf(w) }, { label: 'Set up', onSelect: () => setUp(w) }, { label: 'Duplicate', shortcut: editing ? 'D' : undefined, onSelect: () => double(w.id) }];
-    const { minW, minH } = limitsOf(w);
-    // On a phone every widget is as wide as the page.
-    const isStacked = target.closest('.u-dgrid')?.classList.contains('is-stacked') ?? false;
+    const cell = target.closest<HTMLElement>('.u-dgrid-cell');
+    const t = tiles.find((x) => x.id === cell?.dataset.id);
+    if (!t) return null;
+    const { widget: w, section: s } = t;
+    const editAll: MenuItem = { label: 'Arrange the page', onSelect: () => (editing = true) };
+    const head: MenuItem[] = [{ heading: nameOfTile(t) }, { label: 'Set up', onSelect: () => (w ? setUp(w) : onsection(s!.id)) }];
+    if (w) head.push({ label: 'Duplicate', shortcut: editing ? 'D' : undefined, onSelect: () => double(w.id) });
+    const remove: MenuItem = { label: s ? 'Hide' : 'Remove', danger: !s, onSelect: () => drop(t) };
+    if (!editing) return [...head, { separator: true }, editAll, { separator: true }, remove];
+    const isColumn = isStacked();
+    const all = cells();
+    const at = all.indexOf(cell!);
+    const STEP = 3;
     return [
       ...head,
       { separator: true },
-      ...(editing
+      ...(isColumn
         ? [
-            { label: 'Move forward', disabled: at === 0, onSelect: () => change({ widgets: moveItem(home.widgets, at, at - 1) }) },
-            { label: 'Move back', disabled: at === home.widgets.length - 1, onSelect: () => change({ widgets: moveItem(home.widgets, at, at + 1) }) },
-            ...(isStacked ? [] : [
-              { label: 'Wider', disabled: w.w >= 12, onSelect: () => patch(w.id, { w: Math.min(12, w.w + 1) }) },
-              { label: 'Narrower', disabled: w.w <= minW, onSelect: () => patch(w.id, { w: w.w - 1 }) }
-            ]),
-            { label: 'Taller', disabled: w.h >= 24, onSelect: () => patch(w.id, { h: w.h + 1 }) },
-            { label: 'Shorter', disabled: w.h <= minH, onSelect: () => patch(w.id, { h: w.h - 1 }) }
+            { label: 'Move up', disabled: at === 0, onSelect: () => shift(t.id, -1) },
+            { label: 'Move down', disabled: at === all.length - 1, onSelect: () => shift(t.id, 1) }
           ]
-        : [{ label: 'Edit all widgets', onSelect: () => (editing = true) }]),
+        : [
+            { label: 'To the top', onSelect: () => moveTile(t.id, { y: 0 }) },
+            { separator: true as const },
+            { label: 'Wider', disabled: t.w >= COLUMNS, onSelect: () => widen(t, t.w + 1) },
+            { label: 'Narrower', disabled: t.w <= t.minW, onSelect: () => widen(t, t.w - 1) },
+            { label: 'Full width', disabled: t.w >= COLUMNS, onSelect: () => widen(t, COLUMNS) }
+          ]),
+      ...(w
+        ? [
+            { label: 'Taller', disabled: t.h >= MAX_ROWS, onSelect: () => heighten(t, t.h + STEP) },
+            { label: 'Shorter', disabled: t.h <= (t.minH ?? 1), onSelect: () => heighten(t, t.h - STEP) }
+          ]
+        : []),
       { separator: true },
-      {
-        label: 'Remove',
-        danger: true,
-        onSelect: () => {
-          // First, while its place is still known.
-          removed(w);
-          change({ widgets: home.widgets.filter((x) => x.id !== w.id) });
-        }
-      }
+      remove
     ];
+  }
+  /** At the right edge it grows to the left. */
+  const widen = (t: Tile, w: number) => moveTile(t.id, { w, x: Math.min(standing().find((x) => x.id === t.id)?.x ?? 0, COLUMNS - w) });
+  function heighten(t: Tile, to: number): void {
+    const h = Math.min(MAX_ROWS, Math.max(t.minH ?? 1, to));
+    if (isStacked()) arrange(tiles.map((x) => (x.id === t.id ? { ...x, h } : x)));
+    else moveTile(t.id, { h });
   }
   function onkeydown(e: KeyboardEvent): void {
     if (!editing || open || (e.target as HTMLElement).closest('input, textarea, [role=dialog], [role=menu]')) return;
@@ -157,30 +253,37 @@
 
 {#if editing}
   <div class="bo-bar">
-    <p><span class="bo-mouse">Drag to move, pull a corner to resize. Right click for more.</span><span class="bo-touch">Hold a widget to move, resize or change it.</span></p>
+    <p><span class="bo-mouse">Drag anything to its place, pull a corner to resize. Right click for more.</span><span class="bo-touch">Drag the small tab to move, hold for more.</span></p>
     <Button variant="ghost" icon="undo" disabled={!history.canUndo} onclick={undo}>Undo</Button>
     <Button variant="ghost" icon="redo" disabled={!history.canRedo} onclick={redo}>Redo</Button>
+    <Button icon="list" onclick={() => onsection(null)}>Sections</Button>
     <Button icon="plus" onclick={add}>Add widget</Button>
     <Button variant="primary" onclick={() => (editing = false)}>Done</Button>
   </div>
 {/if}
-{#if shown.length}
-  <DashboardGrid items={shown} {editing} gap={home.spacing === 'dense' ? 8 : 16} rowHeight={home.spacing === 'dense' ? 60 : 56} name={nameOf} onchange={arrange} onremove={removed} onedit={setUp} onduplicate={(w) => double(w.id)}>
-    {#snippet item(w)}{@render widget(w, 'page')}{/snippet}
-  </DashboardGrid>
+{#if tiles.length}
+  <div bind:this={root} class:is-editing={editing}>
+    <DashboardGrid items={tiles} free gravity={!home.keepsGaps} columns={COLUMNS} {editing} rowHeight={rows.rowHeight} gap={rows.gap} name={nameOfTile} onchange={arrange} onremove={removed} onedit={(t) => (t.widget ? setUp(t.widget) : onsection(t.section!.id))} onduplicate={(t) => t.widget && double(t.id)} copyable={(t) => t.widget !== undefined}>
+      {#snippet item(t)}
+        {#if t.section}<div class="bo-section">{@render section(t.section)}</div>{:else if t.widget}{@render widget(t.widget, 'page')}{/if}
+      {/snippet}
+    </DashboardGrid>
+  </div>
 {:else if editing}
-  <p class="bo-empty">No widgets yet. Add a clock, the weather, notes or something from your apps.</p>
+  <p class="bo-empty">Nothing here yet. Add a clock, the weather, notes or something from your apps.</p>
 {/if}
 
 <WidgetPicker
   bind:open
   bind:picked
   options={types}
+  rowHeight={rows.rowHeight}
+  gap={rows.gap}
   editing={editingId !== null}
   description="Pick one to set it up. The pictures show examples."
-  onpick={() => {
+  onpick={(type) => {
     title = '';
-    config = {};
+    config = { ...type.start };
   }}
   onsave={(type) => void save(type)}
 >
@@ -190,6 +293,9 @@
 </WidgetPicker>
 
 <style>
+  .bo-section { padding-block: var(--space-2); }
+  /* The frame in edit mode does not touch the text. */
+  .is-editing .bo-section { padding-inline: var(--space-3); }
   .bo-bar { position: sticky; top: var(--space-2); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-5); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-lg); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); }
   .bo-bar p { flex: 1 1 220px; margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
   .bo-touch { display: none; }

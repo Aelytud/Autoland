@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Button, Checkbox, Combobox, DatePicker, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, errorMessage } from '@aelytud/kronos-ui';
+  import { Button, Checkbox, ColorPicker, Combobox, DatePicker, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, errorMessage } from '@aelytud/kronos-ui';
   import AppLogo from '$lib/components/AppLogo.svelte';
   import SortList from '$lib/components/SortList.svelte';
   import { portalApi } from '$lib/api/portal.js';
-  import { moveItem } from '$lib/home.js';
+  import { ARTS } from '$lib/constellation.js';
+  import { FIRST_INK, moveItem } from '$lib/home.js';
   import { keepPicture, pictureUrl } from '$lib/state/home.svelte.js';
   import type { Place, PortalApp } from '$lib/types/portal.js';
   import { ENGINES, flag, isoDay, list, num, parseDay, str, styleOf, typeOf, webAddress, type DayItem, type LinkItem, type WidgetKind } from './catalog.js';
@@ -215,6 +216,23 @@
   <Switch label="Only servers that are running" checked={flag(config, 'onlyRunning')} onchange={(v) => set({ onlyRunning: v })} />
 {:else if kind === 'keto' && look === 'list'}
   <Switch label="Show stopped workspaces too" checked={flag(config, 'stopped')} onchange={(v) => set({ stopped: v })} />
+{:else if kind === 'greeting'}
+  <Input label="Own greeting" optional maxlength={80} placeholder={'{greeting}, {name}'} hint={'{greeting} is the time of day, {name} is your name.'} value={str(config, 'text')} oninput={(e) => set({ text: e.currentTarget.value })} />
+  <Switch label="Show the date" checked={flag(config, 'date', true)} onchange={(v) => set({ date: v })} />
+  <Switch label="Show the time" checked={flag(config, 'clock')} onchange={(v) => set({ clock: v })} />
+{:else if kind === 'heading'}
+  <Input label="Text" placeholder="Heading" maxlength={80} value={str(config, 'text')} oninput={(e) => set({ text: e.currentTarget.value })} />
+{:else if kind === 'timer'}
+  <Slider label="Length" min={1} max={120} unit=" min" value={num(config, 'minutes', 25)} onchange={(v) => set({ minutes: v, endsAt: 0, left: 0 })} />
+  <Switch label="Play a sound at the end" checked={flag(config, 'sound', true)} onchange={(v) => set({ sound: v })} />
+{:else if kind === 'drawing'}
+  <Select label="Drawing" options={ARTS.map((a) => ({ value: a.id, label: a.label }))} value={ARTS.some((a) => a.id === config.art) ? str(config, 'art') : 'ridges'} onchange={(v) => set({ art: v })} />
+  <Slider label="Strength" min={5} max={100} step={5} unit="%" value={num(config, 'strength', 60)} onchange={(v) => set({ strength: v })} />
+  <Slider label="Size of the characters" min={8} max={28} unit="px" value={num(config, 'cell', 12)} onchange={(v) => set({ cell: v })} />
+  <Slider label="Movement" min={0} max={200} step={10} format={(v) => (v === 0 ? 'Still' : `${v} %`)} value={num(config, 'speed', 100)} onchange={(v) => set({ speed: v })} />
+  <Switch label="React to the pointer" checked={flag(config, 'follows', true)} onchange={(v) => set({ follows: v })} />
+  <Switch label="Own color" checked={str(config, 'ink') !== ''} onchange={(v) => set({ ink: v ? FIRST_INK : '' })} />
+  {#if str(config, 'ink')}<ColorPicker label="Color of the drawing" value={str(config, 'ink')} onchange={(v) => set({ ink: v })} />{/if}
 {:else if kind === 'todo'}
   <Switch label="Hide what is done" checked={flag(config, 'hideDone')} onchange={(v) => set({ hideDone: v })} />
 {:else if kind === 'picture'}
@@ -228,7 +246,7 @@
 {/if}
 {#if problem}<p class="wf-problem" role="alert">{problem}</p>{/if}
 
-<Input label="Title" optional placeholder={type?.hasTitle ? type.label : undefined} maxlength={80} disabled={flag(config, 'hideTitle')} bind:value={title} />
+{#if kind !== 'greeting' && kind !== 'heading' && kind !== 'drawing'}<Input label="Title" optional placeholder={type?.hasTitle ? type.label : undefined} maxlength={80} disabled={flag(config, 'hideTitle')} bind:value={title} />{/if}
 {#if type?.hasTitle}<Switch label="Show the title" checked={!flag(config, 'hideTitle')} onchange={(v) => set({ hideTitle: !v })} />{/if}
 {@render choice('Frame', [{ value: '', label: 'Like the rest of the page' }, { value: 'outline', label: 'Line' }, { value: 'filled', label: 'Filled' }, { value: 'glass', label: 'See through' }, { value: 'plain', label: 'None' }], str(config, 'frame'), (v) => set({ frame: v }))}
 

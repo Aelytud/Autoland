@@ -68,6 +68,9 @@
   const viewOf = (s: Section): AppView => s.view || (s.kind === 'admin' ? 'compact' : s.kind !== 'apps' && view === 'cards' ? 'tiles' : view);
   const hasApps = $derived(home.sections.some((s) => s.isShown && (s.kind === 'apps' || s.kind === 'admin') && itemsOf(s).length > 0));
 
+  const showsGuides = $derived(guides.length > 0 || places.length > 1 || canManageGuides);
+  const onPage = $derived(home.sections.filter((s) => s.isShown && (s.kind === 'guides' ? showsGuides : itemsOf(s).length > 0 || (s.kind === 'favorites' && apps.length > 0))));
+
   // --- Search ------------------------------------------------------------------------------------------
   let query = $state('');
   let cursor = $state(0);
@@ -166,18 +169,20 @@
   let isEditing = $state(false);
   let guidesOpen = $state(false);
   let board = $state<Board | null>(null);
-  async function editWidgets(): Promise<void> {
+  async function editPage(): Promise<void> {
     isCustomizing = false;
     query = '';
-    if (home.sections.some((s) => s.kind === 'widgets' && !s.isShown)) change({ sections: home.sections.map((s) => (s.kind === 'widgets' ? { ...s, isShown: true } : s)) });
     await tick();
-    if (home.widgets.length) {
-      isEditing = true;
-      await tick();
-      document.querySelector('.pg-widgets')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    } else board?.add();
+    isEditing = true;
   }
-  const world = $derived<WidgetWorld>({ apps, pins: getPinnedIds(), recent: getRecentIds(), health, hour12: settings?.widgets.clockFormat === '12h', target, onlaunch: recordLaunch });
+  /** Settings of a section, from its tile. */
+  let sectionAsked = $state<string | null>(null);
+  function setUpSection(id: string | null): void {
+    sectionAsked = id ?? '';
+    isCustomizing = true;
+  }
+  const person = $derived(session.user?.displayName?.split(' ')[0] || session.user?.username || '');
+  const world = $derived<WidgetWorld>({ person, apps, pins: getPinnedIds(), recent: getRecentIds(), health, hour12: settings?.widgets.clockFormat === '12h', target, onlaunch: recordLaunch });
 
   let iconTarget = $state<PortalApp | null>(null);
   let iconDraft = $state<string | null>(null);
@@ -240,7 +245,6 @@
     if (down.length || slow.length) return { tone: down.length ? 'danger' : 'warning', text: [say(down, 'is not working', 'are not working'), say(slow, 'is slow', 'are slow')].filter(Boolean).join(' ') };
     return watched.every((x) => health[x.id]?.state === 'up') ? { tone: 'success', text: 'All apps are working.' } : { tone: 'muted', text: 'Checking your apps.' };
   });
-  const person = $derived(session.user?.displayName?.split(' ')[0] || session.user?.username || '');
 </script>
 
 <svelte:document {onvisibilitychange} />
@@ -253,6 +257,24 @@
   </div>
 {/snippet}
 
+{#snippet part(s: Section)}
+  {@const list = s.kind === 'guides' ? [] : itemsOf(s)}
+  <section aria-labelledby="s-{s.id}">
+    <div class="pg-head">
+      <h2 id="s-{s.id}">{sectionTitle(s)}</h2>
+      {#if s.kind === 'admin'}<p class="pg-note">Only admins see these.</p>{/if}
+      {#if s.kind === 'guides' && canManageGuides}<Button size="sm" variant="ghost" onclick={() => (guidesOpen = true)}>Manage</Button>{/if}
+    </div>
+    {#if s.kind !== 'guides'}
+      {#if list.length}{@render grid(list, viewOf(s), sectionTitle(s), s.kind === 'favorites')}{:else}<p class="pg-note">Star an app to keep it here.</p>{/if}
+    {:else if guides.length || places.length > 1}
+      <Guides {guides} places={places.length > 1 ? places : []} {apps} surface={home.surface} {target} showsGroups={canManageGuides} />
+    {:else}
+      <p class="pg-note">Tell people where shared things belong, for example the album of the family. Only admins see this hint.</p>
+    {/if}
+  </section>
+{/snippet}
+
 {#snippet search()}
   <label class="pg-search">
     <Icon name="search" size={18} />
@@ -262,7 +284,7 @@
 {/snippet}
 
 {#snippet tools()}
-  {#if portal && !isEditing}<button type="button" class="pg-tool" aria-label="Widgets" onclick={() => void editWidgets()}><Icon name="grid" size={14} /><span>Widgets</span></button>{/if}
+  {#if portal && !isEditing}<button type="button" class="pg-tool" aria-label="Arrange the page" onclick={() => void editPage()}><Icon name="grid" size={14} /><span>Arrange</span></button>{/if}
   <button type="button" class="pg-tool" aria-label="Customize" onclick={() => (isCustomizing = true)}><Icon name="sliders" size={14} /><span>Customize</span></button>
 {/snippet}
 
@@ -289,35 +311,7 @@
       {/if}
       {#if !results.length && !guideResults.length}<EmptyState title="Nothing found for “{query.trim()}”" description="Try a plain word such as films, scan or music." />{/if}
     {:else}
-      {#each home.sections.filter((s) => s.isShown) as s (s.id)}
-        {@const list = itemsOf(s)}
-        {#if s.kind === 'widgets'}
-          {#if home.widgets.length || isEditing}
-            <section class="pg-widgets" aria-label={sectionTitle(s)}>
-              {#if s.title}<h2>{s.title}</h2>{/if}
-              <Board bind:this={board} bind:editing={isEditing} {world} available={settings?.widgets.available ?? []} isAdmin={session.isAdmin} />
-            </section>
-          {:else}
-            <!-- Nothing to see, but the button in the header adds the first widget through it. -->
-            <div class="pg-none"><Board bind:this={board} bind:editing={isEditing} {world} available={settings?.widgets.available ?? []} isAdmin={session.isAdmin} /></div>
-          {/if}
-        {:else if s.kind === 'guides'}
-          {#if guides.length || places.length > 1 || canManageGuides}
-            <section aria-labelledby="s-{s.id}">
-              <div class="pg-head"><h2 id="s-{s.id}">{sectionTitle(s)}</h2>{#if canManageGuides}<Button size="sm" variant="ghost" onclick={() => (guidesOpen = true)}>Manage</Button>{/if}</div>
-              {#if guides.length || places.length > 1}<Guides {guides} places={places.length > 1 ? places : []} {apps} surface={home.surface} {target} showsGroups={canManageGuides} />
-              {:else}<p class="pg-note">Tell people where shared things belong, for example the album of the family. Only admins see this hint.</p>{/if}
-            </section>
-          {/if}
-        {:else if list.length}
-          <section aria-labelledby="s-{s.id}" class:is-admin={s.kind === 'admin'}>
-            <div class="pg-head"><h2 id="s-{s.id}">{sectionTitle(s)}</h2>{#if s.kind === 'admin'}<p class="pg-note">Only admins see these.</p>{/if}</div>
-            {@render grid(list, viewOf(s), sectionTitle(s), s.kind === 'favorites')}
-          </section>
-        {:else if s.kind === 'favorites' && apps.length}
-          <section aria-labelledby="s-{s.id}"><div class="pg-head"><h2 id="s-{s.id}">{sectionTitle(s)}</h2></div><p class="pg-note">Star an app to keep it here.</p></section>
-        {/if}
-      {/each}
+      <div class="pg-board"><Board bind:this={board} bind:editing={isEditing} {world} available={settings?.widgets.available ?? []} isAdmin={session.isAdmin} sections={onPage} section={part} onsection={setUpSection} /></div>
 
       {#if !apps.length}
         <EmptyState title="No apps yet" description="Apps you may open in Authentik show up here, and links your admin adds.">
@@ -332,7 +326,7 @@
   </div>
 </ContextMenu>
 
-<Customize bind:open={isCustomizing} items={items.map((x) => ({ app: x.app, purpose: x.p }))} {usualView} oneditwidgets={() => void editWidgets()} />
+<Customize bind:open={isCustomizing} items={items.map((x) => ({ app: x.app, purpose: x.p }))} {usualView} bind:section={sectionAsked} onarrange={() => void editPage()} />
 {#if canManageGuides}<GuidesDrawer bind:open={guidesOpen} {apps} />{/if}
 
 <Dialog open={iconTarget !== null} title="Logo for {iconTarget?.name ?? ''}" description="Only you see this choice." maxWidth="620px" onclose={() => (iconTarget = null)}>
@@ -352,12 +346,8 @@
   h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
   .pg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-height: 24px; margin-bottom: var(--space-3); }
   .pg-head :global(.u-btn) { margin: -4px 0 -4px auto; align-self: center; }
-  .pg-widgets h2 { margin-bottom: var(--space-3); }
+  .pg-board { min-width: 0; }
   .pg-note { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
-  /* No gap for a board without widgets. */
-  .pg-none { position: absolute; }
-  /* Tools that run the homelab stand apart from what everyone uses. */
-  .is-admin { padding-top: var(--space-8); border-top: 1px solid var(--line-strong); }
 
   .pg-grid { display: grid; gap: var(--pg-gap); }
   .pg-grid.is-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }

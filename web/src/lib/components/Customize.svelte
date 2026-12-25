@@ -1,21 +1,25 @@
 <script lang="ts">
-  import { AsciiLayer, Button, ColorPicker, ConfirmDialog, Drawer, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, Tabs, ThemePicker, errorMessage, pushToast, type AsciiStyleId } from '@aelytud/kronos-ui';
+  import { AsciiLayer, Button, ColorPicker, ConfirmDialog, Drawer, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, Tabs, ThemePicker, errorMessage, pushToast, readingOrder, type AsciiStyleId } from '@aelytud/kronos-ui';
   import { ARTS } from '$lib/constellation.js';
-  import { FIRST_INK, PHOTOS, SECOND_COLOR, arrange, isOwnSection, moveItem, picture, placeApp, sectionTitle, type AppView, type Background, type Header, type Section, type Surface } from '$lib/home.js';
+  import { COLUMNS, FIRST_INK, PHOTOS, SECOND_COLOR, arrange, isOwnSection, moveItem, picture, placeApp, sectionTitle, type AppView, type Background, type Header, type Section, type Surface } from '$lib/home.js';
   import type { Purpose } from '$lib/purposes.js';
   import { change, exportHome, history, home, importHome, keepPicture, newId, pictureUrl, redo, resetLook, undo } from '$lib/state/home.svelte.js';
   import type { PortalApp } from '$lib/types/portal.js';
   import AppLogo from './AppLogo.svelte';
   import SortList from './SortList.svelte';
 
+  import { tick } from 'svelte';
+
   interface Props {
     open: boolean;
     items: { app: PortalApp; purpose: Purpose }[];
     /** How apps look when nothing is chosen. */
     usualView: AppView;
-    oneditwidgets: () => void;
+    onarrange: () => void;
+    /** Opens the settings of this section; an empty text the list of sections. */
+    section?: string | null;
   }
-  let { open = $bindable(), items, usualView, oneditwidgets }: Props = $props();
+  let { open = $bindable(), items, usualView, onarrange, section = $bindable(null) }: Props = $props();
 
   const TABS = [
     { value: 'background', label: 'Background' },
@@ -59,13 +63,23 @@
 
   // --- Sections and apps
   let opened = $state<string | null>(null);
+  $effect(() => {
+    if (section === null) return;
+    tab = 'sections';
+    opened = section || null;
+    section = null;
+    if (opened) void tick().then(() => document.querySelector('.cz-section.is-open')?.scrollIntoView({ block: 'nearest' }));
+  });
+  /** As they stand on the page. */
+  const inOrder = $derived(home.sections.toSorted((a, b) => readingOrder(a, b)));
   const kept = $derived(items.map((x) => ({ ...x, id: x.app.id, purpose: x.purpose.kind })));
   const bySection = $derived(arrange(home.sections, kept));
   const sectionOf = (id: string) => [...bySection].find(([, list]) => list.some((x) => x.id === id))?.[0] ?? 'more';
   function addSection(): void {
     const id = newId('own');
-    const at = home.sections.findIndex((s) => s.kind === 'apps');
-    change({ sections: home.sections.toSpliced(at < 0 ? home.sections.length : at, 0, { id, kind: 'apps', title: 'New section', isShown: true, view: '', apps: [] }) });
+    const first = inOrder.find((s) => s.kind === 'apps');
+    const at = first ? home.sections.indexOf(first) : home.sections.length;
+    change({ sections: home.sections.toSpliced(at, 0, { id, kind: 'apps', title: 'New section', isShown: true, view: '', apps: [], x: 0, y: first?.y ?? 0, w: COLUMNS, h: 8 }) });
     opened = id;
   }
   function moveApp(app: string, section: string): void {
@@ -75,7 +89,7 @@
     setS(section, { apps: moveItem((bySection.get(section) ?? []).map((x) => x.id), from, to) });
   }
   const setShown = (id: string, isShown: boolean) => change({ hidden: isShown ? home.hidden.filter((x) => x !== id) : [...home.hidden, id] });
-  const HINTS: Record<string, string> = { widgets: 'Clock, weather, notes and more', favorites: 'Apps with a star', recent: 'What you opened last on this device', guides: 'Where each kind of thing belongs' };
+  const HINTS: Record<string, string> = { favorites: 'Apps with a star', recent: 'What you opened last on this device', guides: 'Where each kind of thing belongs' };
   const hintOf = (s: Section) => {
     const n = bySection.get(s.id)?.length ?? 0;
     return HINTS[s.kind] ?? (n ? `${n} ${n === 1 ? 'app' : 'apps'}` : 'Empty, so it is not shown');
@@ -176,7 +190,10 @@
         {/if}
       {/if}
     {:else if tab === 'header'}
-      {@render choice('Height', [{ value: 'large', label: 'Tall' }, { value: 'medium', label: 'Medium' }, { value: 'small', label: 'One line' }], h.size, (v) => setH({ size: v as Header['size'] }))}
+      {@render choice('Height', [{ value: 'large', label: 'Tall' }, { value: 'medium', label: 'Medium' }, { value: 'small', label: 'One line' }, { value: 'none', label: 'Off' }], h.size, (v) => setH({ size: v as Header['size'] }))}
+      {#if h.size === 'none'}
+        <p class="cz-note">Only the buttons stay. The widgets have a greeting, a clock and a search for the web to put anywhere, and the / key opens the search for apps.</p>
+      {:else}
       {#if h.size !== 'small'}{@render choice('Text', [{ value: 'center', label: 'Centered' }, { value: 'start', label: 'Left' }], h.align, (v) => setH({ align: v as Header['align'] }))}{/if}
       <Switch label="Greet me" description="Otherwise the name of the page stands there." checked={h.greets} onchange={(v) => setH({ greets: v })} />
       {#if h.greets}<Input label="Own greeting" optional maxlength={80} placeholder={'{greeting}, {name}'} hint={'{greeting} is the time of day, {name} is your name.'} value={h.text} oninput={(e) => setH({ text: e.currentTarget.value })} />{/if}
@@ -184,12 +201,14 @@
       <Switch label="Date" checked={h.date} onchange={(v) => setH({ date: v })} />
       <Switch label="Search" description="Without it, the / key still opens the search." checked={h.search} onchange={(v) => setH({ search: v })} />
       <Switch label="Whether all apps are working" checked={h.status} onchange={(v) => setH({ status: v })} />
+      {/if}
     {:else if tab === 'page'}
       <div role="group" aria-label="Theme"><span class="u-field-label">Theme</span><ThemePicker /></div>
       {@render choice('Width', [{ value: 'normal', label: 'Normal' }, { value: 'wide', label: 'Wide' }, { value: 'full', label: 'Full' }], home.width, (v) => change({ width: v as typeof home.width }))}
       {@render choice('Space between things', [{ value: 'normal', label: 'Normal' }, { value: 'dense', label: 'Tight' }], home.spacing, (v) => change({ spacing: v as typeof home.spacing }))}
       {@render choice('Apps as', VIEWS, home.view ?? usualView, (v) => change({ view: v as AppView }))}
       {@render choice('Cards', [{ value: 'outline', label: 'Line' }, { value: 'filled', label: 'Filled' }, { value: 'glass', label: 'See through' }, { value: 'plain', label: 'None' }], home.surface, (v) => change({ surface: v as Surface }))}
+      <Switch label="Keep empty space" description="What you arrange stays exactly there. Otherwise everything moves up to close gaps." checked={home.keepsGaps} onchange={(v) => change({ keepsGaps: v })} />
       <Switch label="Drawing at the foot of the page" checked={home.hasGround} onchange={(v) => change({ hasGround: v })} />
       <Switch label="Open apps in a new tab" checked={home.openIn === 'new'} onchange={(v) => change({ openIn: v ? 'new' : 'same' })} />
       <div class="cz-file">
@@ -202,10 +221,11 @@
         </div>
       </div>
     {:else if tab === 'sections'}
-      <SortList label="Sections" rowHeight={52} items={home.sections} key={(s) => s.id} name={sectionTitle} onmove={(from, to) => change({ sections: moveItem(home.sections, from, to) }, 'order')}>
-        {#snippet row(s)}
+      <div class="cz-line"><Button icon="grid" onclick={onarrange}>Arrange on the page</Button><Button icon="plus" onclick={addSection}>Add a section</Button></div>
+      <div>
+        {#each inOrder as s (s.id)}
           {@const list = bySection.get(s.id) ?? []}
-          <div class="cz-section">
+          <div class="cz-section" class:is-open={opened === s.id}>
             <div class="cz-row">
               <button type="button" class="cz-open" aria-expanded={opened === s.id} onclick={() => (opened = opened === s.id ? null : s.id)}>
                 <span><strong class:is-off={!s.isShown}>{sectionTitle(s)}</strong><span>{hintOf(s)}</span></span>
@@ -216,9 +236,8 @@
             {#if opened === s.id}
               <div class="cz-more">
                 <Input label="Name" maxlength={60} placeholder={sectionTitle({ ...s, title: '' })} value={s.title} oninput={(e) => setS(s.id, { title: e.currentTarget.value })} />
-                {#if s.kind === 'widgets'}
-                  <Button icon="grid" onclick={oneditwidgets}>Edit widgets</Button>
-                {:else if s.kind !== 'guides'}
+                <Slider label="Width" min={3} max={COLUMNS} format={(v) => (v === COLUMNS ? 'Full' : `${v} of ${COLUMNS}`)} value={s.w} onchange={(v) => setS(s.id, { w: v, x: Math.min(s.x ?? 0, COLUMNS - v) })} />
+                {#if s.kind !== 'guides'}
                   <Select label="Apps as" options={[{ value: '', label: 'As usual' }, ...VIEWS]} value={s.view} onchange={(v) => setS(s.id, { view: v as Section['view'] })} />
                 {/if}
                 {#if list.length > 1}
@@ -233,9 +252,8 @@
               </div>
             {/if}
           </div>
-        {/snippet}
-      </SortList>
-      <div class="cz-line"><Button icon="plus" onclick={addSection}>Add a section</Button></div>
+        {/each}
+      </div>
       <p class="cz-note">Under Apps you choose which app stands in which section.</p>
     {:else}
       <p class="cz-note">A hidden app is still found by the search.</p>

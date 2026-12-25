@@ -42,7 +42,8 @@ export interface Background {
 }
 
 export interface Header {
-  size: 'large' | 'medium' | 'small';
+  /** `none`: only the buttons are left, for a page made of widgets. */
+  size: 'large' | 'medium' | 'small' | 'none';
   align: 'center' | 'start';
   greets: boolean;
   /** Instead of "Good morning, …"; `{name}` and `{greeting}` are filled in. */
@@ -53,10 +54,22 @@ export interface Header {
   status: boolean;
 }
 
-export type SectionKind = 'widgets' | 'favorites' | 'recent' | 'guides' | 'apps' | 'admin';
+export type SectionKind = 'favorites' | 'recent' | 'guides' | 'apps' | 'admin';
 export type AppView = 'cards' | 'compact' | 'tiles';
 
-export interface Section {
+/** Where something stands on the grid of the page. Without `x` and `y` it takes the first free place. */
+export interface Place {
+  x?: number;
+  y?: number;
+  /** Order on a phone, once someone sorted it there. */
+  order?: number;
+}
+/** Columns of the grid, and its rows in px with the gap between them. */
+export const COLUMNS = 12;
+export const MAX_ROWS = 72;
+export const rowsOf = (spacing: Home['spacing']): { rowHeight: number; gap: number } => (spacing === 'dense' ? { rowHeight: 16, gap: 8 } : { rowHeight: 8, gap: 16 });
+
+export interface Section extends Place {
   id: string;
   kind: SectionKind;
   /** Empty: the usual name. */
@@ -66,9 +79,12 @@ export interface Section {
   view: AppView | '';
   /** Apps placed here by hand, in this order. The others follow. */
   apps: string[];
+  w: number;
+  /** What it last needed; a section is as high as what it holds. */
+  h: number;
 }
 
-export interface Widget {
+export interface Widget extends Place {
   id: string;
   kind: string;
   /** Empty: the widget names itself. */
@@ -82,10 +98,14 @@ export type Surface = 'outline' | 'filled' | 'glass' | 'plain';
 
 export interface Home {
   version: 2;
+  /** Sections and widgets share one grid with fine rows. Documents without it come from before. */
+  grid: 1;
   background: Background;
   header: Header;
   width: 'normal' | 'wide' | 'full';
   spacing: 'normal' | 'dense';
+  /** Empty space on the grid stays where it was left. */
+  keepsGaps: boolean;
   /** `null` follows the default of the server. */
   view: AppView | null;
   surface: Surface;
@@ -104,7 +124,6 @@ export interface Home {
 
 /** The sections every page has. Those with kind `apps` collect apps by what they are for. */
 export const SECTIONS: { id: string; kind: SectionKind; title: string }[] = [
-  { id: 'widgets', kind: 'widgets', title: 'Widgets' },
   { id: 'favorites', kind: 'favorites', title: 'Favorites' },
   { id: 'recent', kind: 'recent', title: 'Recently opened' },
   { id: 'guides', kind: 'guides', title: 'Where does it go?' },
@@ -118,6 +137,8 @@ export const SECTIONS: { id: string; kind: SectionKind; title: string }[] = [
 
 export const MAX_WIDGETS = 60;
 const MAX_SECTIONS = 30;
+/** Narrower, and names of apps no longer fit. */
+export const MIN_SECTION = 3;
 const MAX_LIST = 300;
 const MAX_NOTE = 20_000;
 
@@ -125,24 +146,64 @@ export const sectionTitle = (s: Section): string => s.title || SECTIONS.find((b)
 /** Sections of one's own can be removed, the others only hidden. */
 export const isOwnSection = (s: Section): boolean => !SECTIONS.some((b) => b.id === s.id);
 
+/**
+ * Places for a page that has none yet: sections below each other over the full width, the widgets
+ * as a block before the section with the number `at`.
+ */
+export function layOut(list: Section[], cards: Widget[], at = 0): { sections: Section[]; widgets: Widget[] } {
+  let y = 0;
+  let placed: Widget[] = [];
+  const block = () => {
+    const taken: { x: number; y: number; w: number; h: number }[] = [];
+    placed = cards.map((c) => {
+      const s = { x: 0, y: 0, w: c.w, h: c.h };
+      while (taken.some((t) => s.x < t.x + t.w && t.x < s.x + s.w && s.y < t.y + t.h && t.y < s.y + s.h)) {
+        if (s.x + s.w < COLUMNS) s.x++;
+        else {
+          s.x = 0;
+          s.y++;
+        }
+      }
+      taken.push(s);
+      return { ...c, x: s.x, y: y + s.y };
+    });
+    y += Math.max(0, ...taken.map((t) => t.y + t.h));
+  };
+  const sections = list.map((s, i) => {
+    if (i === at) block();
+    const here = { ...s, x: 0, y, w: COLUMNS };
+    y += s.h;
+    return here;
+  });
+  if (at >= list.length) block();
+  return { sections, widgets: placed };
+}
+
+const SECTION_ROWS = 8;
 export function defaults(): Home {
+  const usual = layOut(
+    SECTIONS.map(({ id, kind }) => ({ id, kind, title: '', isShown: true, view: '', apps: [], w: COLUMNS, h: SECTION_ROWS })),
+    [
+      { id: 'weather', kind: 'weather', title: '', w: 4, h: 6, config: {} },
+      { id: 'calendar', kind: 'calendar', title: '', w: 4, h: 6, config: { style: 'week' } },
+      { id: 'status', kind: 'status', title: '', w: 4, h: 6, config: {} }
+    ]
+  );
   return {
     version: 2,
+    grid: 1,
     background: { source: 'photo', photo: 'forest', art: 'contours', daily: false, picture: null, colors: ['#1d3b53', null], scope: 'header', position: 'center', dim: 30, blur: 0, strength: 45, ink: null, cell: 13, speed: 100, follows: true },
     header: { size: 'large', align: 'center', greets: true, text: '', date: true, clock: 'line', search: true, status: true },
     width: 'normal',
     spacing: 'normal',
+    keepsGaps: false,
     view: null,
     surface: 'outline',
     hasGround: true,
     openIn: 'new',
-    sections: SECTIONS.map(({ id, kind }) => ({ id, kind, title: '', isShown: true, view: '', apps: [] })),
+    sections: usual.sections,
     hidden: [],
-    widgets: [
-      { id: 'weather', kind: 'weather', title: '', w: 4, h: 2, config: {} },
-      { id: 'calendar', kind: 'calendar', title: '', w: 4, h: 2, config: { style: 'week' } },
-      { id: 'status', kind: 'status', title: '', w: 4, h: 2, config: {} }
-    ],
+    widgets: usual.widgets,
     pins: [],
     icons: {}
   };
@@ -176,6 +237,16 @@ function settings(v: unknown, depth = 0): unknown {
   return null;
 }
 
+const MAX_Y = 5000;
+/** Only a whole place counts. */
+function place(v: Dict): Place {
+  const has = (k: string) => typeof v[k] === 'number' && Number.isFinite(v[k]);
+  return {
+    ...(has('x') && has('y') ? { x: Math.round(within(v.x, 0, COLUMNS - 1, 0)), y: Math.round(within(v.y, 0, MAX_Y, 0)) } : {}),
+    ...(has('order') ? { order: Math.round(within(v.order, 0, 1000, 0)) } : {})
+  };
+}
+
 function widgets(v: unknown): Widget[] {
   if (!Array.isArray(v)) return [];
   const seen = new Set<string>();
@@ -187,7 +258,8 @@ function widgets(v: unknown): Widget[] {
       kind: text(w.kind, 40),
       title: text(w.title, 80),
       w: Math.round(within(w.w, 1, 12, 4)),
-      h: Math.round(within(w.h, 1, 24, 3)),
+      h: Math.round(within(w.h, 1, MAX_ROWS, 9)),
+      ...place(w),
       config: isDict(w.config) ? (settings(w.config) as Dict) : {}
     }));
 }
@@ -202,15 +274,30 @@ function sections(v: unknown): Section[] {
     // An app stands in one place.
     const apps = names(s.apps).filter((a) => !placed.has(a));
     apps.forEach((a) => placed.add(a));
-    out.push({ id, kind: usual?.kind ?? 'apps', title: text(s.title, 60), isShown: flag(s.isShown, true), view: oneOf(s.view, ['', 'cards', 'compact', 'tiles'] as const, ''), apps });
+    out.push({ id, kind: usual?.kind ?? 'apps', title: text(s.title, 60), isShown: flag(s.isShown, true), view: oneOf(s.view, ['', 'cards', 'compact', 'tiles'] as const, ''), apps, w: Math.round(within(s.w, MIN_SECTION, COLUMNS, COLUMNS)), h: Math.round(within(s.h, 1, 1000, SECTION_ROWS)), ...place(s) });
   }
   // A section that this document does not know yet goes behind the one it follows by default.
   SECTIONS.forEach((b, i) => {
     if (out.some((o) => o.id === b.id)) return;
     const before = SECTIONS.slice(0, i).reverse().map((p) => out.findIndex((o) => o.id === p.id)).find((at) => at >= 0);
-    out.splice(before === undefined ? 0 : before + 1, 0, { id: b.id, kind: b.kind, title: '', isShown: true, view: '', apps: [] });
+    out.splice(before === undefined ? 0 : before + 1, 0, { id: b.id, kind: b.kind, title: '', isShown: true, view: '', apps: [], w: COLUMNS, h: SECTION_ROWS });
   });
   return out;
+}
+
+/** Before, widgets were one of the sections, in rows three times as high. */
+function toOneGrid(doc: Dict): { sections: Section[]; widgets: Widget[] } {
+  const before = Array.isArray(doc.sections) ? doc.sections.filter(isDict) : [];
+  const at = before.findIndex((s) => s.id === 'widgets');
+  const isHidden = at >= 0 && before[at]!.isShown === false;
+  const list = sections(doc.sections);
+  const base = defaults();
+  const cards = doc.widgets === undefined ? base.widgets : widgets(Array.isArray(doc.widgets) ? doc.widgets.map((w) => (isDict(w) ? { ...w, x: undefined, y: undefined, h: typeof w.h === 'number' ? w.h * 3 : 9 } : w)) : []);
+  // Hidden ones nobody touched stay away, others are kept where they do not disturb.
+  const isUntouched = cards.length === base.widgets.length && cards.every((w, i) => w.id === base.widgets[i]!.id && JSON.stringify(w.config) === JSON.stringify(base.widgets[i]!.config));
+  if (isHidden) return layOut(list, isUntouched ? [] : cards, list.length);
+  const next = before.slice(at + 1).find((s) => list.some((l) => l.id === s.id));
+  return layOut(list, cards, at < 0 ? 0 : next ? list.findIndex((l) => l.id === next.id) : list.length);
 }
 
 /** Version 1 was a flat list of choices in the browser. */
@@ -250,8 +337,10 @@ export function clean(raw: unknown): Home {
   const h = isDict(doc.header) ? doc.header : {};
   const like = base.background;
   const colors = Array.isArray(b.colors) ? b.colors : [];
+  const { sections: own, widgets: cards } = doc.grid === 1 ? { sections: sections(doc.sections), widgets: doc.widgets === undefined ? base.widgets : widgets(doc.widgets) } : toOneGrid(doc);
   return {
     version: 2,
+    grid: 1,
     background: {
       source: oneOf(b.source, ['none', 'photo', 'custom', 'art', 'color'] as const, like.source),
       photo: oneOf(b.photo, PHOTOS, like.photo),
@@ -270,7 +359,7 @@ export function clean(raw: unknown): Home {
       follows: flag(b.follows, like.follows)
     },
     header: {
-      size: oneOf(h.size, ['large', 'medium', 'small'] as const, base.header.size),
+      size: oneOf(h.size, ['large', 'medium', 'small', 'none'] as const, base.header.size),
       align: oneOf(h.align, ['center', 'start'] as const, base.header.align),
       greets: flag(h.greets, true),
       text: text(h.text, 80),
@@ -281,13 +370,14 @@ export function clean(raw: unknown): Home {
     },
     width: oneOf(doc.width, ['normal', 'wide', 'full'] as const, base.width),
     spacing: oneOf(doc.spacing, ['normal', 'dense'] as const, base.spacing),
+    keepsGaps: flag(doc.keepsGaps, false),
     view: oneOf(doc.view, ['cards', 'compact', 'tiles', null] as const, null),
     surface: oneOf(doc.surface, ['outline', 'filled', 'glass', 'plain'] as const, base.surface),
     hasGround: flag(doc.hasGround, true),
     openIn: oneOf(doc.openIn, ['new', 'same'] as const, base.openIn),
-    sections: sections(doc.sections),
+    sections: own,
     hidden: names(doc.hidden),
-    widgets: doc.widgets === undefined ? base.widgets : widgets(doc.widgets),
+    widgets: cards,
     pins: names(doc.pins),
     icons: isDict(doc.icons) ? Object.fromEntries(Object.entries(doc.icons).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].length <= 100).slice(0, MAX_LIST)) : {}
   };

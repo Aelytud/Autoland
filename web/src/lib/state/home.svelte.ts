@@ -2,7 +2,7 @@
 // copy in the browser makes the first paint right and stands in when the server is out of reach.
 import { errorMessage, pushToast } from '@aelytud/kronos-ui';
 import { portalApi } from '$lib/api/portal.js';
-import { clean, defaults, mapPictures, type Home, type Widget } from '$lib/home.js';
+import { clean, defaults, layOut, mapPictures, type Home, type Widget } from '$lib/home.js';
 
 const KEY = 'autoland:home';
 const OWNER_KEY = 'autoland:home:owner';
@@ -230,7 +230,9 @@ export function duplicateWidget(id: string): Widget | null {
   const list = $state.snapshot(home.widgets) as Widget[];
   const at = list.findIndex((w) => w.id === id);
   if (at < 0) return null;
-  const copy = { ...structuredClone(list[at]!), id: newId(list[at]!.kind) };
+  const { order: _, ...original } = structuredClone(list[at]!);
+  // With the same place it moves right under the original.
+  const copy = { ...original, id: newId(original.kind) };
   change({ widgets: [...list.slice(0, at + 1), copy, ...list.slice(at + 1)] });
   return copy;
 }
@@ -239,7 +241,8 @@ export function duplicateWidget(id: string): Widget | null {
 export function resetLook(): void {
   const { widgets: _, pins: _p, icons: _i, sections, ...look } = defaults();
   const own = home.sections.filter((s) => s.id.startsWith('own-'));
-  change({ ...look, sections: own.length ? sections.flatMap((s) => (s.id === 'admin' ? [...own, s] : [s])) : sections });
+  const plain = <T extends { order?: number }>(list: T[]) => list.map(({ order: _o, ...x }) => x as T);
+  change({ ...look, ...layOut(sections.flatMap((s) => (s.id === 'admin' ? [...plain(own), s] : [s])), plain(home.widgets)) });
 }
 
 // --- Pictures ------------------------------------------------------------------------------------

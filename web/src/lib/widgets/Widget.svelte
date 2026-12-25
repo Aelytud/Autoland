@@ -8,6 +8,8 @@
     recent: string[];
     health: Record<string, TargetHealth>;
     hour12: boolean;
+    /** What to call the person; empty when nobody is known. */
+    person: string;
     /** Where links open. */
     target?: string;
     onlaunch: (id: string) => void;
@@ -20,10 +22,12 @@
   import Clock from './Clock.svelte';
   import Cluster from './Cluster.svelte';
   import Days from './Days.svelte';
+  import Decor from './Decor.svelte';
   import Feed from './Feed.svelte';
   import Own from './Own.svelte';
   import Service from './Service.svelte';
   import State from './State.svelte';
+  import Timer from './Timer.svelte';
   import Weather from './Weather.svelte';
   import { appFor, flag, str, styleOf, typeOf } from './catalog.js';
 
@@ -51,16 +55,20 @@
   const title = $derived(flag(config, 'hideTitle') ? '' : widget.title || (widget.kind === 'feed' ? feedName : '') || (type?.hasTitle ? usualTitle : ''));
   const frame = $derived((['outline', 'filled', 'glass', 'plain'] as const).find((f) => f === config.frame) ?? surface);
   /** Pictures and pages reach to the edge of the frame. */
-  const isFull = $derived(['picture', 'page', 'search'].includes(widget.kind));
+  const isFull = $derived(['picture', 'page', 'search', 'drawing'].includes(widget.kind));
 </script>
 
-<section class="w sf is-{frame} of-{widget.kind}" class:is-full={isFull} class:has-title={Boolean(title)} aria-label={title || widget.title || type?.label}>
+<section class="w sf is-{frame} of-{widget.kind}" class:is-full={isFull} class:has-title={Boolean(title)} aria-label={title || (widget.kind === 'heading' && str(config, 'text')) || widget.title || type?.label}>
   {#if title}
     <div class="w-title" role={mode === 'page' ? 'heading' : undefined} aria-level={mode === 'page' ? 3 : undefined}>{#if app && mode === 'page'}<a href={app.launchUrl} target={world.target} rel={world.target ? 'noopener noreferrer' : undefined} onclick={() => world.onlaunch(app.id)}>{title}</a>{:else}{title}{/if}</div>
   {/if}
   <div class="w-body">
     {#if widget.kind === 'clock'}
       <Clock {config} {look} hour12={world.hour12} {sample} {onsetup} />
+    {:else if widget.kind === 'timer'}
+      <Timer {config} {look} {title} name={widget.title} {onconfig} />
+    {:else if widget.kind === 'greeting' || widget.kind === 'heading' || widget.kind === 'drawing'}
+      <Decor kind={widget.kind} {config} {look} person={world.person} hour12={world.hour12} isStill={mode === 'example'} />
     {:else if widget.kind === 'calendar' || widget.kind === 'countdown'}
       <Days kind={widget.kind} {config} {look} {sample} {onsetup} />
     {:else if widget.kind === 'weather'}
@@ -98,6 +106,8 @@
   .of-picture .w-title { position: absolute; inset: auto 0 0; z-index: 1; padding: var(--space-2) var(--space-4); background: rgb(0 0 0 / 0.6); color: white; pointer-events: none; }
   .of-search:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
   .of-calendar, .of-clock { padding: var(--space-3) var(--space-4); }
+  .w.of-heading, .w.of-greeting { padding: var(--space-2) var(--space-4); }
+  .w.is-plain:is(.of-heading, .of-greeting) { padding: 0; }
   .of-app { padding: var(--space-3) var(--space-4); }
 
   /* Lists and large numbers look the same in every widget. */
