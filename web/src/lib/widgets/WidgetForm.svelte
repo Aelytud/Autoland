@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, ColorPicker, Combobox, DatePicker, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, errorMessage } from '@aelytud/kronos-ui';
+  import { Button, Checkbox, ColorPicker, Combobox, DatePicker, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, errorMessage, Reveal, Swap, reveal } from '@aelytud/kronos-ui';
   import AppLogo from '$lib/components/AppLogo.svelte';
   import SortList from '$lib/components/SortList.svelte';
   import { portalApi } from '$lib/api/portal.js';
@@ -107,6 +107,7 @@
   {@render choice('Look', type.styles, look, onstyle)}
 {/if}
 
+<Swap key={look}>
 {#if kind === 'clock'}
   {#if look === 'zones'}
     <div>
@@ -133,7 +134,7 @@
   <div>
     <Input label="Town" icon="search" placeholder={place ? 'Search for another town' : 'Search for a town'} bind:value={query} oninput={findPlaces} hint={place && !places ? nameOf(place) : undefined} />
     {#if places}
-      <ul class="wf-places">
+      <ul class="wf-places" transition:reveal>
         {#each places as p (`${p.lat}:${p.lon}`)}
           <li><button type="button" onclick={() => { set({ place: p }); query = ''; places = null; }}><span>{p.name}</span><em>{[p.region, p.country].filter(Boolean).join(', ')}</em></button></li>
         {:else}
@@ -164,14 +165,14 @@
   {/if}
 {:else if kind === 'search'}
   <Select label="Search with" options={[...Object.entries(ENGINES).map(([value, e]) => ({ value, label: e.label })), { value: 'own', label: 'Another one' }]} value={str(config, 'engine', 'duckduckgo')} onchange={(v) => set({ engine: v })} />
-  {#if str(config, 'engine') === 'own'}
+  <Reveal when={str(config, 'engine') === 'own'}>
     <Input label="Its address" placeholder="https://search.example.com/?q=%s" hint="%s stands for what you search." error={wrong(str(config, 'address'))} value={str(config, 'address')} oninput={(e) => set({ address: e.currentTarget.value })} />
-  {/if}
+  </Reveal>
 {:else if kind === 'app'}
   <Combobox label="App" placeholder="Choose an app" options={apps.map((a) => ({ value: a.id, label: a.name }))} value={str(config, 'app') || null} onchange={(v) => set({ app: v ?? '' })} />
 {:else if kind === 'apps'}
   {@render choice('Which apps', [{ value: 'favorites', label: 'Favorites' }, { value: 'recent', label: 'Recent' }, { value: 'chosen', label: 'My choice' }], str(config, 'source', 'favorites'), (v) => set({ source: v }))}
-  {#if str(config, 'source') === 'chosen'}
+  <Reveal when={str(config, 'source') === 'chosen'}>
     <div>
       <Combobox label="Add an app" placeholder="Search for an app" options={apps.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))} bind:value={zoneDraft} onchange={(v) => {
         if (v) set({ apps: [...picked, v] });
@@ -181,7 +182,7 @@
         {#snippet row(a)}<div class="wf-row"><AppLogo app={a} size={30} /><span>{a.name}</span>{@render remove(`Remove ${a.name}`, () => set({ apps: picked.filter((id) => id !== a.id) }))}</div>{/snippet}
       </SortList>
     </div>
-  {/if}
+  </Reveal>
   {#if look === 'icons'}<Switch label="Show names" checked={flag(config, 'names', true)} onchange={(v) => set({ names: v })} />{/if}
 {:else if kind === 'links'}
   <div class="wf-rows">
@@ -232,7 +233,7 @@
   <Slider label="Movement" min={0} max={200} step={10} format={(v) => (v === 0 ? 'Still' : `${v} %`)} value={num(config, 'speed', 100)} onchange={(v) => set({ speed: v })} />
   <Switch label="React to the pointer" checked={flag(config, 'follows', true)} onchange={(v) => set({ follows: v })} />
   <Switch label="Own color" checked={str(config, 'ink') !== ''} onchange={(v) => set({ ink: v ? FIRST_INK : '' })} />
-  {#if str(config, 'ink')}<ColorPicker label="Color of the drawing" value={str(config, 'ink')} onchange={(v) => set({ ink: v })} />{/if}
+  <Reveal when={str(config, 'ink')}><ColorPicker label="Color of the drawing" value={str(config, 'ink') || FIRST_INK} onchange={(v) => set({ ink: v })} /></Reveal>
 {:else if kind === 'todo'}
   <Switch label="Hide what is done" checked={flag(config, 'hideDone')} onchange={(v) => set({ hideDone: v })} />
 {:else if kind === 'picture'}
@@ -244,7 +245,8 @@
   <Slider label="Zoom" min={50} max={200} step={10} unit="%" value={num(config, 'zoom', 100)} onchange={(v) => set({ zoom: v })} />
   <Select label="Load again" options={[{ value: '0', label: 'Never' }, { value: '1', label: 'Every minute' }, { value: '5', label: 'Every 5 minutes' }, { value: '30', label: 'Every 30 minutes' }]} value={String(num(config, 'reload', 0))} onchange={(v) => set({ reload: Number(v) })} />
 {/if}
-{#if problem}<p class="wf-problem" role="alert">{problem}</p>{/if}
+</Swap>
+{#if problem}<p class="wf-problem" role="alert" transition:reveal>{problem}</p>{/if}
 
 {#if kind !== 'greeting' && kind !== 'heading' && kind !== 'drawing'}<Input label="Title" optional placeholder={type?.hasTitle ? type.label : undefined} maxlength={80} disabled={flag(config, 'hideTitle')} bind:value={title} />{/if}
 {#if type?.hasTitle}<Switch label="Show the title" checked={!flag(config, 'hideTitle')} onchange={(v) => set({ hideTitle: !v })} />{/if}

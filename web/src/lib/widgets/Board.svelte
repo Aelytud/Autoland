@@ -124,23 +124,44 @@
     open = true;
   }
   /** Another look brings its own size, unless the size was chosen by hand and still fits. */
-  function pickStyle(value: string): void {
+  const pickStyle = (value: string): void => restyle({ ...config, style: value });
+  function restyle(next: Record<string, unknown>): void {
     if (!picked) return;
     const before = styleOf({ kind: picked.kind, config });
-    config = { ...config, style: value };
+    config = next;
     const now = styleOf({ kind: picked.kind, config })!;
     const isUsual = before?.w === picked.w && before.h === picked.h;
     picked = { ...picked, w: isUsual ? now.w : Math.max(picked.w, now.minW), h: isUsual ? now.h : Math.max(picked.h, now.minH) };
   }
+  const madeOf = (type: WidgetType) => ({ kind: type.kind, title: title.trim(), w: type.w, h: type.h, config });
+  // A widget that is already on the page changes along with the form; there is nothing to save.
+  $effect(() => {
+    if (!open || !editingId || !picked) return;
+    const [id, made] = [editingId, madeOf(picked)];
+    untrack(() => change({ widgets: home.widgets.map((w) => (w.id === id ? { ...w, ...made } : w)) }, `set up ${id}`));
+  });
+  /** What someone wrote is no setting. */
+  const CONTENT = ['text', 'items'];
+  const contentOf = (kind: string, c: Record<string, unknown>) => (kind === 'note' || kind === 'todo' ? Object.fromEntries(CONTENT.filter((k) => k in c).map((k) => [k, c[k]])) : {});
+  const fresh = $derived(picked ? { ...typeOf(picked.kind)?.start, ...contentOf(picked.kind, config) } : {});
+  const isFresh = $derived(!title.trim() && JSON.stringify(Object.entries(fresh).sort()) === JSON.stringify(Object.entries(config).sort()));
+  function reset(): void {
+    const id = editingId;
+    const before = $state.snapshot(home.widgets.find((w) => w.id === id));
+    if (!picked || !before) return;
+    title = '';
+    restyle({ ...fresh });
+    pushUndo(`${typeOf(before.kind)?.label ?? 'Widget'} reset`, () => {
+      change({ widgets: home.widgets.map((w) => (w.id === id ? { ...w, title: before.title, w: before.w, h: before.h, config: before.config } : w)) });
+      if (open && editingId === id) setUp(before);
+    });
+  }
   async function save(type: WidgetType): Promise<void> {
-    const made = { kind: type.kind, title: title.trim(), w: type.w, h: type.h, config };
-    const id = editingId ?? newId(type.kind);
-    const isNew = !editingId;
-    if (!isNew) change({ widgets: home.widgets.map((w) => (w.id === id ? { ...w, ...made } : w)) });
-    else change(addTo({ id, ...made }));
+    const id = newId(type.kind);
+    change(addTo({ id, ...madeOf(type) }));
     open = false;
     picked = null;
-    if (isNew) await reveal(id);
+    await reveal(id);
   }
   /** Where the person is looking, so nobody has to search for the new one. */
   function addTo(w: Widget): Pick<typeof home, 'widgets' | 'sections'> {
@@ -280,6 +301,9 @@
   rowHeight={rows.rowHeight}
   gap={rows.gap}
   editing={editingId !== null}
+  autosave
+  onreset={reset}
+  canReset={!isFresh}
   description="Pick one to set it up. The pictures show examples."
   onpick={(type) => {
     title = '';

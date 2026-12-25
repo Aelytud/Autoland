@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Button, ConfirmDialog, Drawer, EmptyState, ErrorState, Input, ListSkeleton, Select, TagInput, errorMessage, pushToast } from '@aelytud/kronos-ui';
+  import { Badge, Button, ConfirmDialog, Drawer, EmptyState, ErrorState, Input, ListSkeleton, Select, TagInput, errorMessage, pushToast, Reveal } from '@aelytud/kronos-ui';
   import { portalApi } from '$lib/api/portal.js';
   import { loadPortal } from '$lib/state/portal.svelte.js';
   import type { GuideEntry, PortalApp } from '$lib/types/portal.js';
@@ -106,7 +106,7 @@
       <Input bind:value={form.title} label="What goes there" placeholder="Photos of the summer party" maxlength={120} error={isTried ? missing.title : undefined} />
       <Input bind:value={form.description} label="Hint" optional placeholder="Upload them to the shared album" maxlength={240} />
       <Select value={form.appSlug} label="Where" options={[{ value: '', label: 'Another web address' }, ...apps.map((a) => ({ value: a.slug, label: a.name }))]} onchange={pickApp} />
-      {#if !form.appSlug}<Input bind:value={form.url} label="Address" placeholder="https://" error={isTried ? missing.url : undefined} />{/if}
+      <Reveal when={!form.appSlug}><Input bind:value={form.url} label="Address" placeholder="https://" error={isTried ? missing.url : undefined} /></Reveal>
       <Input bind:value={form.destinationName} label="Name of the place" placeholder="Immich" maxlength={80} error={isTried ? missing.destinationName : undefined} />
       <TagInput bind:value={form.groups} suggestions={groups} label="Groups that see it" placeholder="Everyone" />
       <div class="gd-pair">

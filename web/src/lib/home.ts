@@ -22,8 +22,6 @@ export interface Background {
   picture: string | null;
   /** One colour, or a second one to blend into. */
   colors: [string, string | null];
-  /** Behind the greeting, or behind the whole page. */
-  scope: 'header' | 'page';
   position: 'top' | 'center' | 'bottom';
   /** 0..100: how far the picture steps back behind the text. */
   dim: number;
@@ -100,7 +98,10 @@ export interface Home {
   version: 2;
   /** Sections and widgets share one grid with fine rows. Documents without it come from before. */
   grid: 1;
+  /** Behind the greeting. */
   background: Background;
+  /** Behind the whole page. */
+  pageBackground: Background;
   header: Header;
   width: 'normal' | 'wide' | 'full';
   spacing: 'normal' | 'dense';
@@ -179,6 +180,9 @@ export function layOut(list: Section[], cards: Widget[], at = 0): { sections: Se
   return { sections, widgets: placed };
 }
 
+const BANNER: Background = { source: 'photo', photo: 'forest', art: 'contours', daily: false, picture: null, colors: ['#1d3b53', null], position: 'center', dim: 30, blur: 0, strength: 45, ink: null, cell: 13, speed: 100, follows: true };
+const PAGE: Background = { ...BANNER, source: 'none', photo: 'stars' };
+
 const SECTION_ROWS = 8;
 export function defaults(): Home {
   const usual = layOut(
@@ -192,7 +196,8 @@ export function defaults(): Home {
   return {
     version: 2,
     grid: 1,
-    background: { source: 'photo', photo: 'forest', art: 'contours', daily: false, picture: null, colors: ['#1d3b53', null], scope: 'header', position: 'center', dim: 30, blur: 0, strength: 45, ink: null, cell: 13, speed: 100, follows: true },
+    background: structuredClone(BANNER),
+    pageBackground: structuredClone(PAGE),
     header: { size: 'large', align: 'center', greets: true, text: '', date: true, clock: 'line', search: true, status: true },
     width: 'normal',
     spacing: 'normal',
@@ -328,6 +333,27 @@ function fromFirstVersion(old: Dict): Dict {
   };
 }
 
+function background(v: unknown, like: Background): Background {
+  const b = isDict(v) ? v : {};
+  const colors = Array.isArray(b.colors) ? b.colors : [];
+  return {
+    source: oneOf(b.source, ['none', 'photo', 'custom', 'art', 'color'] as const, like.source),
+    photo: oneOf(b.photo, PHOTOS, like.photo),
+    art: text(b.art, 40, like.art),
+    daily: flag(b.daily, like.daily),
+    picture: picture(b.picture),
+    colors: [color(colors[0], like.colors[0]), color(colors[1], null)],
+    position: oneOf(b.position, ['top', 'center', 'bottom'] as const, like.position),
+    dim: within(b.dim, 0, 90, like.dim),
+    blur: within(b.blur, 0, 40, like.blur),
+    strength: within(b.strength, 5, 100, like.strength),
+    ink: color(b.ink, null),
+    cell: within(b.cell, 8, 28, like.cell),
+    speed: within(b.speed, 0, 200, like.speed),
+    follows: flag(b.follows, like.follows)
+  };
+}
+
 /** Takes over what fits, so no document can break the page. */
 export function clean(raw: unknown): Home {
   const base = defaults();
@@ -335,29 +361,14 @@ export function clean(raw: unknown): Home {
   const doc = raw.version === 2 ? raw : fromFirstVersion(raw);
   const b = isDict(doc.background) ? doc.background : {};
   const h = isDict(doc.header) ? doc.header : {};
-  const like = base.background;
-  const colors = Array.isArray(b.colors) ? b.colors : [];
+  // There was one background, which stood behind the greeting or behind the whole page.
+  const isWhole = b.scope === 'page' && doc.pageBackground === undefined;
   const { sections: own, widgets: cards } = doc.grid === 1 ? { sections: sections(doc.sections), widgets: doc.widgets === undefined ? base.widgets : widgets(doc.widgets) } : toOneGrid(doc);
   return {
     version: 2,
     grid: 1,
-    background: {
-      source: oneOf(b.source, ['none', 'photo', 'custom', 'art', 'color'] as const, like.source),
-      photo: oneOf(b.photo, PHOTOS, like.photo),
-      art: text(b.art, 40, like.art),
-      daily: flag(b.daily, like.daily),
-      picture: picture(b.picture),
-      colors: [color(colors[0], like.colors[0]), color(colors[1], null)],
-      scope: oneOf(b.scope, ['header', 'page'] as const, like.scope),
-      position: oneOf(b.position, ['top', 'center', 'bottom'] as const, like.position),
-      dim: within(b.dim, 0, 90, like.dim),
-      blur: within(b.blur, 0, 40, like.blur),
-      strength: within(b.strength, 5, 100, like.strength),
-      ink: color(b.ink, null),
-      cell: within(b.cell, 8, 28, like.cell),
-      speed: within(b.speed, 0, 200, like.speed),
-      follows: flag(b.follows, like.follows)
-    },
+    background: isWhole ? structuredClone({ ...BANNER, source: 'none' }) : background(b, BANNER),
+    pageBackground: background(isWhole ? b : doc.pageBackground, PAGE),
     header: {
       size: oneOf(h.size, ['large', 'medium', 'small', 'none'] as const, base.header.size),
       align: oneOf(h.align, ['center', 'start'] as const, base.header.align),

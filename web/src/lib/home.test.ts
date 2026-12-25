@@ -29,6 +29,25 @@ test('an own picture of the first version stays the background', () => {
   assert.equal(clean({ wallpaper: 'none' }).background.source, 'none');
 });
 
+test('a background behind the whole page moves to the page, the banner stays empty', () => {
+  const old = clean({ version: 2, grid: 1, background: { source: 'art', art: 'wind', scope: 'page', dim: 50 } });
+  assert.equal(old.background.source, 'none');
+  assert.equal(old.pageBackground.source, 'art');
+  assert.equal(old.pageBackground.art, 'wind');
+  assert.equal(old.pageBackground.dim, 50);
+  assert.deepEqual(clean(old), old);
+  const banner = clean({ version: 2, grid: 1, background: { source: 'color', scope: 'header' } });
+  assert.equal(banner.background.source, 'color');
+  assert.equal(banner.pageBackground.source, 'none');
+});
+
+test('banner and page each keep their own background', () => {
+  const home = clean({ version: 2, grid: 1, background: { source: 'photo', photo: 'peaks' }, pageBackground: { source: 'color', colors: ['#112233'] } });
+  assert.equal(home.background.photo, 'peaks');
+  assert.equal(home.pageBackground.source, 'color');
+  assert.deepEqual(home.pageBackground.colors, ['#112233', null]);
+});
+
 test('wrong values fall back one by one', () => {
   const home = clean({ version: 2, grid: 1, background: { source: 'art', dim: 900, blur: -4, colors: ['red', '#112233'], picture: 'javascript:alert(1)' }, header: { text: 'x'.repeat(500), clock: 'big' }, width: 3, widgets: [{ id: 'a', kind: 'note', w: 99, h: 0, config: { text: 'hi' } }, { id: 'a', kind: 'note' }, { kind: 'note' }, 7] });
   assert.equal(home.background.source, 'art');

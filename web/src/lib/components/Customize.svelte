@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AsciiLayer, Button, ColorPicker, ConfirmDialog, Drawer, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, Tabs, ThemePicker, errorMessage, pushToast, readingOrder, type AsciiStyleId } from '@aelytud/kronos-ui';
+  import { AsciiLayer, Button, ColorPicker, ConfirmDialog, Drawer, FileDrop, Icon, Input, Segmented, Select, Slider, Switch, Tabs, ThemePicker, errorMessage, pushToast, readingOrder, type AsciiStyleId, Reveal, Swap, reveal } from '@aelytud/kronos-ui';
   import { ARTS } from '$lib/constellation.js';
   import { COLUMNS, FIRST_INK, PHOTOS, SECOND_COLOR, arrange, isOwnSection, moveItem, picture, placeApp, sectionTitle, type AppView, type Background, type Header, type Section, type Surface } from '$lib/home.js';
   import type { Purpose } from '$lib/purposes.js';
@@ -22,18 +22,22 @@
   let { open = $bindable(), items, usualView, onarrange, section = $bindable(null) }: Props = $props();
 
   const TABS = [
-    { value: 'background', label: 'Background' },
+    { value: 'banner', label: 'Banner' },
+    { value: 'ground', label: 'Background' },
     { value: 'header', label: 'Header' },
-    { value: 'page', label: 'Page' },
+    { value: 'page', label: 'Layout' },
     { value: 'sections', label: 'Sections' },
     { value: 'apps', label: 'Apps' }
   ];
-  let tab = $state('background');
+  let tab = $state('banner');
 
   // Every control changes the page right away; the tag makes one drag of a slider one step back.
-  const b = $derived(home.background);
   const h = $derived(home.header);
-  const setB = (patch: Partial<Background>) => change({ background: { ...home.background, ...patch } }, `background ${Object.keys(patch).join()}`);
+  /** The banner and the page have the same choices, each its own values. */
+  type Ground = 'background' | 'pageBackground';
+  const ground = $derived<Ground>(tab === 'ground' ? 'pageBackground' : 'background');
+  const b = $derived(home[ground]);
+  const setB = (patch: Partial<Background>, where: Ground = ground) => change({ [where]: { ...home[where], ...patch } }, `${where} ${Object.keys(patch).join()}`);
   const setH = (patch: Partial<Header>) => change({ header: { ...home.header, ...patch } }, `header ${Object.keys(patch).join()}`);
   const setS = (id: string, patch: Partial<Section>) => change({ sections: home.sections.map((s) => (s.id === id ? { ...s, ...patch } : s)) }, `section ${id} ${Object.keys(patch).join()}`);
 
@@ -47,8 +51,9 @@
     if (!files[0]) return;
     isUploading = true;
     problem = null;
+    const where = ground;
     try {
-      setB({ picture: await keepPicture(files[0]), source: 'custom' });
+      setB({ picture: await keepPicture(files[0]), source: 'custom' }, where);
     } catch (e) {
       problem = errorMessage(e);
     } finally {
@@ -139,9 +144,12 @@
   <div class="cz">
     <div class="cz-tabs"><Tabs items={TABS} bind:value={tab} /></div>
 
-    {#if tab === 'background'}
+    <Swap key={tab}>
+    {#if tab === 'banner' || tab === 'ground'}
+      <p class="cz-note">{tab === 'ground' ? 'Behind everything on the page, from edge to edge.' : h.size === 'none' ? 'The header is off, so the banner is not shown. Turn it on under Header.' : 'Behind the greeting at the top.'}</p>
       {@render choice('Show', [{ value: 'photo', label: 'Photo' }, { value: 'custom', label: 'My picture' }, { value: 'art', label: 'Drawing' }, { value: 'color', label: 'Color' }, { value: 'none', label: 'Nothing' }], b.source, (v) => setB({ source: v as Background['source'] }))}
 
+      <Swap key={b.source}>
       {#if b.source === 'photo'}
         <div class="cz-tiles is-four">
           {#each PHOTOS as p (p)}
@@ -169,15 +177,14 @@
         <Slider label="Movement" min={0} max={200} step={10} format={(v) => (v === 0 ? 'Still' : `${v} %`)} value={b.speed} onchange={(v) => setB({ speed: v })} />
         <Switch label="React to the pointer" checked={b.follows} onchange={(v) => setB({ follows: v })} />
         <Switch label="Own color" checked={b.ink !== null} onchange={(v) => setB({ ink: v ? FIRST_INK : null })} />
-        {#if b.ink}<ColorPicker label="Color of the drawing" value={b.ink} onchange={(v) => setB({ ink: v })} />{/if}
+        <Reveal when={b.ink}><ColorPicker label="Color of the drawing" value={b.ink ?? FIRST_INK} onchange={(v) => setB({ ink: v })} /></Reveal>
       {:else if b.source === 'color'}
         <ColorPicker label="Color" value={b.colors[0]} onchange={(v) => setB({ colors: [v, b.colors[1]] })} />
         <Switch label="Blend into a second color" checked={b.colors[1] !== null} onchange={(v) => setB({ colors: [b.colors[0], v ? SECOND_COLOR : null] })} />
-        {#if b.colors[1]}<ColorPicker label="Second color" value={b.colors[1]} onchange={(v) => setB({ colors: [b.colors[0], v] })} />{/if}
+        <Reveal when={b.colors[1]}><ColorPicker label="Second color" value={b.colors[1] ?? SECOND_COLOR} onchange={(v) => setB({ colors: [b.colors[0], v] })} /></Reveal>
       {/if}
 
       {#if b.source !== 'none'}
-        {@render choice('Where', [{ value: 'header', label: 'Behind the greeting' }, { value: 'page', label: 'Behind the whole page' }], b.scope, (v) => setB({ scope: v as Background['scope'] }))}
         {#if b.source === 'photo' || b.source === 'custom'}
           {@render choice('Part of the picture', [{ value: 'top', label: 'Top' }, { value: 'center', label: 'Middle' }, { value: 'bottom', label: 'Bottom' }], b.position, (v) => setB({ position: v as Background['position'] }))}
           <Slider label="Blur" min={0} max={40} unit="px" value={b.blur} onchange={(v) => setB({ blur: v })} />
@@ -189,19 +196,22 @@
           </div>
         {/if}
       {/if}
+      </Swap>
     {:else if tab === 'header'}
       {@render choice('Height', [{ value: 'large', label: 'Tall' }, { value: 'medium', label: 'Medium' }, { value: 'small', label: 'One line' }, { value: 'none', label: 'Off' }], h.size, (v) => setH({ size: v as Header['size'] }))}
+      <Swap key={h.size === 'none'}>
       {#if h.size === 'none'}
         <p class="cz-note">Only the buttons stay. The widgets have a greeting, a clock and a search for the web to put anywhere, and the / key opens the search for apps.</p>
       {:else}
-      {#if h.size !== 'small'}{@render choice('Text', [{ value: 'center', label: 'Centered' }, { value: 'start', label: 'Left' }], h.align, (v) => setH({ align: v as Header['align'] }))}{/if}
+      <Reveal when={h.size !== 'small'}>{@render choice('Text', [{ value: 'center', label: 'Centered' }, { value: 'start', label: 'Left' }], h.align, (v) => setH({ align: v as Header['align'] }))}</Reveal>
       <Switch label="Greet me" description="Otherwise the name of the page stands there." checked={h.greets} onchange={(v) => setH({ greets: v })} />
-      {#if h.greets}<Input label="Own greeting" optional maxlength={80} placeholder={'{greeting}, {name}'} hint={'{greeting} is the time of day, {name} is your name.'} value={h.text} oninput={(e) => setH({ text: e.currentTarget.value })} />{/if}
+      <Reveal when={h.greets}><Input label="Own greeting" optional maxlength={80} placeholder={'{greeting}, {name}'} hint={'{greeting} is the time of day, {name} is your name.'} value={h.text} oninput={(e) => setH({ text: e.currentTarget.value })} /></Reveal>
       {@render choice('Clock', [{ value: 'none', label: 'None' }, { value: 'line', label: 'Small' }, { value: 'large', label: 'Large' }], h.clock, (v) => setH({ clock: v as Header['clock'] }))}
       <Switch label="Date" checked={h.date} onchange={(v) => setH({ date: v })} />
       <Switch label="Search" description="Without it, the / key still opens the search." checked={h.search} onchange={(v) => setH({ search: v })} />
       <Switch label="Whether all apps are working" checked={h.status} onchange={(v) => setH({ status: v })} />
       {/if}
+      </Swap>
     {:else if tab === 'page'}
       <div role="group" aria-label="Theme"><span class="u-field-label">Theme</span><ThemePicker /></div>
       {@render choice('Width', [{ value: 'normal', label: 'Normal' }, { value: 'wide', label: 'Wide' }, { value: 'full', label: 'Full' }], home.width, (v) => change({ width: v as typeof home.width }))}
@@ -234,7 +244,7 @@
               <Switch hideLabel label="Show {sectionTitle(s)}" checked={s.isShown} onchange={(v) => setS(s.id, { isShown: v })} />
             </div>
             {#if opened === s.id}
-              <div class="cz-more">
+              <div class="cz-more" transition:reveal>
                 <Input label="Name" maxlength={60} placeholder={sectionTitle({ ...s, title: '' })} value={s.title} oninput={(e) => setS(s.id, { title: e.currentTarget.value })} />
                 <Slider label="Width" min={3} max={COLUMNS} format={(v) => (v === COLUMNS ? 'Full' : `${v} of ${COLUMNS}`)} value={s.w} onchange={(v) => setS(s.id, { w: v, x: Math.min(s.x ?? 0, COLUMNS - v) })} />
                 {#if s.kind !== 'guides'}
@@ -269,6 +279,7 @@
         {/each}
       </ul>
     {/if}
+    </Swap>
   </div>
   {#snippet footer()}
     <div class="cz-foot">

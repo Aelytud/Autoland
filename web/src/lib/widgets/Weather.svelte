@@ -49,7 +49,7 @@
     return { icon: 'zap', text: 'Thunderstorm' };
   }
   const isF = $derived(str(config, 'unit') === 'f');
-  const deg = (c: number | null | undefined) => (c === null || c === undefined ? '–' : `${Math.round(isF ? c * 1.8 + 32 : c)}°`.replace('-', '−'));
+  const deg = (c: number | null | undefined) => (c === null || c === undefined ? 'n/a' : `${Math.round(isF ? c * 1.8 + 32 : c)}°`.replace('-', '−'));
   const now = $derived(data ? sky(data.current.weather_code, data.current.is_day === 1) : null);
   const isNight = (time: string) => {
     const [rise, set] = [data?.daily.sunrise[0]?.slice(11, 16) ?? '06:00', data?.daily.sunset[0]?.slice(11, 16) ?? '20:00'];
@@ -61,7 +61,7 @@
 </script>
 
 {#if data && now}
-  <div class="we is-{look}">
+  <div class="we is-{look}"><div class="we-in">
     <div class="we-now">
       <span class="we-icon"><Icon name={now.icon} size={30} /></span>
       <strong>{deg(data.current.temperature_2m)}</strong>
@@ -77,13 +77,19 @@
       </ol>
     {/if}
     {#if look !== 'now' && look !== 'hours'}
+      <!-- Low and wide: the week side by side. The stylesheet shows this one or the list. -->
+      <ol class="we-week">
+        {#each days as d (d.d)}
+          <li title={sky(d.code).text}><span>{d.name}</span><Icon name={sky(d.code).icon} size={16} /><b>{deg(d.max)}</b><span>{deg(d.min)}</span></li>
+        {/each}
+      </ol>
       <ol class="we-days">
         {#each days.slice(1) as d (d.d)}
           <li title={sky(d.code).text}><span>{d.name}</span><Icon name={sky(d.code).icon} size={16} /><span class="we-rain">{d.rain >= 10 ? `${d.rain} %` : ''}</span><b>{deg(d.max)}</b><span>{deg(d.min)}</span></li>
         {/each}
       </ol>
     {/if}
-  </div>
+  </div></div>
 {:else if !place}
   <State text="Weather for the place you choose." action="Choose your town" onclick={onsetup} />
 {:else if answer.error}
@@ -93,7 +99,8 @@
 {/if}
 
 <style>
-  .we { container-type: size; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); height: 100%; min-height: 0; overflow: hidden; }
+  .we { container-type: size; height: 100%; min-height: 0; overflow: hidden; }
+  .we-in { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); height: 100%; min-height: 0; }
   .we-now { flex: none; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
   .we-icon { flex: none; display: grid; }
   .we-now strong { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -103,7 +110,7 @@
   .we-range { text-align: right; font-variant-numeric: tabular-nums; }
   .we-text span + span, .we-range span + span { color: var(--ink-muted); }
   .we-details { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); flex: none; margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
-  .we.is-now { justify-content: center; }
+  .we.is-now .we-in { justify-content: center; }
   ol { list-style: none; flex: none; margin: 0; padding: 0; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
   b { font-weight: 500; color: var(--ink); }
   .we-hours { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -112,11 +119,35 @@
   .we-days { flex: 1; display: flex; flex-flow: column wrap; min-height: 0; overflow: hidden; }
   .we-days li { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 20px 44px 32px 32px; align-items: center; gap: var(--space-2); flex: 1 0 30px; max-height: 44px; border-top: 1px solid var(--line); text-align: right; }
   .we-days li > span:first-child { text-align: left; color: var(--ink); }
+  .we-week { display: none; flex: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .we-week li { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+  .we-week li > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
   /* "As much as fits" adds the hours, then the days. */
   .we.is-auto .we-days { display: none; }
   @container (max-height: 104px) { .we-hours, .we-details { display: none; } }
   @container (max-height: 128px) { .we-details { display: none; } }
   @container (min-height: 236px) { .we.is-auto .we-days { display: flex; } }
+  /* Next days without the height for a list: the week in a row, and without the height for both only that. */
+  @container (max-height: 209px) {
+    .we.is-days .we-days { display: none; }
+    .we.is-days .we-week { display: grid; }
+    .we.is-days .we-now ~ .we-week li:first-child { display: none; }
+  }
+  @container (max-height: 139px) {
+    .we.is-days .we-in { justify-content: center; }
+    .we.is-days .we-now, .we.is-days .we-details { display: none; }
+    .we.is-days .we-now ~ .we-week li:first-child { display: flex; }
+  }
+  @container (max-height: 79px) { .we-week :global(.u-icon) { display: none; } }
+  /* One row high and wide: now on the left, the week beside it. */
+  @container (max-height: 104px) and (min-width: 300px) {
+    .we.is-auto .we-in { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--space-5); }
+    .we.is-auto .we-week { display: grid; flex: 1; }
+    .we.is-auto .we-week li:first-child, .we.is-auto .we-range, .we.is-auto .we-text { display: none; }
+  }
+  @container (max-height: 104px) and (min-width: 300px) and (max-width: 359px) { .we.is-auto .we-week li:nth-child(n + 6) { display: none; } }
+  @container (max-height: 104px) and (min-width: 520px) { .we.is-auto .we-text { display: flex; flex: 0 1 auto; } }
+  @container (max-width: 230px) { .we-week li:nth-child(n + 5) { display: none; } }
   @container (max-width: 200px) {
     .we-text { display: none; }
     .we-range { margin-left: auto; }

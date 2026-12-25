@@ -30,7 +30,7 @@
   const hm = $derived(new Intl.DateTimeFormat(undefined, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12 }).format(time.now));
   const line = $derived([h.date ? day : '', h.clock === 'line' ? hm : ''].filter(Boolean).join(', '));
 
-  const hasPicture = $derived(h.size !== 'none' && background.scope === 'header' && hasBackground(background));
+  const hasPicture = $derived(h.size !== 'none' && hasBackground(background));
   const veil = $derived(hasPicture ? headerVeil(background) : null);
 </script>
 
