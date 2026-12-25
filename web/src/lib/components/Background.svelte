@@ -68,7 +68,7 @@
   {#if b.source === 'art'}
     <div class="bg-in" class:is-clear={!isPage} class:is-start={align === 'start'}>
       {#key `${art} ${b.cell}`}
-        <AsciiLayer variant={art} cell={b.cell} strength={(b.strength / 100) * (isPage ? 0.4 : 0.8)} speed={b.speed / 100} ink={b.ink ?? undefined} interactive={b.follows} />
+        <AsciiLayer variant={art} cell={b.cell} strength={(b.strength / 100) * (isPage ? 0.4 : 0.8)} speed={b.speed / 100} ink={b.ink ?? undefined} interactive={b.follows} drift={isPage} />
       {/key}
     </div>
   {:else}

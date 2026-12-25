@@ -100,10 +100,10 @@
   .tm { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 100%; min-height: 0; }
   .tm-name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
   .tm-face { position: relative; display: grid; place-items: center; min-height: 0; }
-  time { font-size: clamp(22px, min(26cqw, 100cqh - 48px), 88px); line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .is-long time { font-size: clamp(20px, min(19cqw, 100cqh - 48px), 72px); }
+  time { font-size: clamp(22px, min(26cqw, 100cqh - 48px), 200px); line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .is-long time { font-size: clamp(20px, min(19cqw, 100cqh - 48px), 160px); }
   .is-ring .tm-face { flex: 1; aspect-ratio: 1; max-width: 100%; }
-  .is-ring time { position: absolute; font-size: clamp(18px, min(20cqw, 100cqh * 0.17), 60px); }
+  .is-ring time { position: absolute; font-size: clamp(18px, min(20cqw, 100cqh * 0.17), 110px); }
   svg { display: block; width: 100%; height: 100%; }
   circle { fill: none; stroke-width: 3; }
   .tm-track { stroke: var(--line-strong); }

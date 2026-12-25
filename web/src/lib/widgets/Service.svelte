@@ -241,7 +241,7 @@
   .se-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: var(--space-3) var(--space-4); }
   .se-figures.is-now { height: 100%; align-content: space-evenly; overflow: hidden; }
   dt { font-size: 13px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  dd { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  dd { margin: 0; font-size: clamp(20px, min(13cqh, 8cqw), 40px); line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .se-today { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; }
   .se-bars { flex: 1; display: flex; align-items: stretch; gap: 2px; min-height: 0; border-bottom: 1px solid var(--line-strong); }
   .se-bars span { flex: 1; display: flex; align-items: flex-end; }

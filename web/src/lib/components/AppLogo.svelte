@@ -7,7 +7,7 @@
 
   interface Props {
     app: PortalApp;
-    size: 30 | 32 | 44 | 60;
+    size: number;
   }
   let { app, size }: Props = $props();
 
@@ -17,7 +17,7 @@
   const uiIcon = $derived(resolveFallbackUiIcon(app));
 </script>
 
-<span class="al is-{size}">
+<span class="al" class:is-large={size >= 44} style:width="{size}px" style:height="{size}px" style:--letters="{Math.max(10, Math.round(size / 3))}px">
   {#if chosen}
     <BrandMark icon={chosen} size={Math.round(size * 0.5)} />
   {:else}
@@ -36,11 +36,7 @@
 </span>
 
 <style>
-  .al { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
-  .al.is-32 { width: 32px; height: 32px; }
-  .al.is-44 { width: 44px; height: 44px; border-radius: var(--radius-lg); }
-  .al.is-60 { width: 60px; height: 60px; border-radius: var(--radius-lg); }
-  .al-letters { font-size: 10px; font-weight: 600; color: var(--ink-muted); }
-  .is-44 .al-letters { font-size: 15px; }
-  .is-60 .al-letters { font-size: 20px; }
+  .al { display: grid; place-items: center; flex: none; border-radius: var(--radius-md); background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); overflow: hidden; }
+  .al.is-large { border-radius: var(--radius-lg); }
+  .al-letters { font-size: var(--letters); font-weight: 600; color: var(--ink-muted); }
 </style>

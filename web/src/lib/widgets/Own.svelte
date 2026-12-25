@@ -144,7 +144,7 @@
   .ow-todo form :global(svg) { width: 18px; }
   input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; }
   .ow-search { height: 100%; gap: var(--space-3); padding: 0 var(--space-4); }
-  .ow-search input { font-size: 16px; }
+  .ow-search input { font-size: clamp(16px, 26cqh, 28px); }
   .ow-search input::-webkit-search-cancel-button { display: none; }
   .ow-pic { display: block; height: 100%; }
   .ow-pic:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

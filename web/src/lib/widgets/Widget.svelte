@@ -97,7 +97,7 @@
   .w-title a { color: inherit; text-decoration: none; }
   .w-title a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .w-title a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-  .w-body { container: w / inline-size; flex: 1; min-height: 0; }
+  .w-body { container: w / size; flex: 1; min-height: 0; }
 
   .w.is-full { gap: 0; padding: 0; }
   .w.is-full .w-title { padding: var(--space-3) var(--space-4) var(--space-2); }
@@ -113,6 +113,16 @@
   /* Lists and large numbers look the same in every widget. */
   .w :global(.w-list) { list-style: none; height: 100%; margin: 0; padding: 0; overflow: auto; scrollbar-width: thin; }
   .w :global(.w-list > li + li) { border-top: 1px solid var(--line); }
+  /* Wide frames show lists in columns. */
+  @container w (min-width: 660px) {
+    .w :global(.w-list) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; column-gap: var(--space-8); }
+    .w :global(.w-list > li:nth-child(2)) { border-top: 0; }
+    .w :global(.w-list > li:only-child) { grid-column: 1 / -1; }
+  }
+  @container w (min-width: 1020px) {
+    .w :global(.w-list) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .w :global(.w-list > li:nth-child(3)) { border-top: 0; }
+  }
   .w :global(.w-list.is-tight > li + li) { border-top: 0; }
   .w :global(.w-row) { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; color: var(--ink); font-size: 14px; line-height: 20px; text-decoration: none; }
   .w :global(li.w-row:has(.dy-name)) { min-height: 48px; }
@@ -125,6 +135,6 @@
   .w :global(.w-row .w-side) { max-width: 50%; }
   .w :global(.w-row em) { flex: none; font-size: 13px; font-style: normal; color: var(--warning); }
   .w :global(.w-row em.is-bad) { color: var(--danger); }
-  .w :global(.w-big) { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); max-height: 80px; margin: 0; overflow: hidden; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .w :global(.w-big small) { font-size: 14px; line-height: 20px; font-weight: 400; letter-spacing: 0; color: var(--ink-muted); }
+  .w :global(.w-big) { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); max-height: 2.36em; margin: 0; overflow: hidden; font-size: clamp(28px, min(36cqh, 16cqw), 96px); line-height: 1.18; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .w :global(.w-big small) { font-size: clamp(14px, 0.36em, 24px); line-height: 1.4; font-weight: 400; letter-spacing: 0; color: var(--ink-muted); }
 </style>

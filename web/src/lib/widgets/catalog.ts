@@ -47,7 +47,7 @@ const DECOR = 'For the look of the page';
 export const WIDGETS: WidgetType[] = [
   type('greeting', EVERYDAY, 'Greeting', 'Says hello, with the date below. For pages without a header.', [style('start', 'Left', 3, 1, 6, 2), style('center', 'Centered', 3, 1, 12, 2)], false, { frame: 'plain' }),
   type('clock', EVERYDAY, 'Clock', 'Digital or with hands, or the time in several places.', [style('digits', 'Digital', 2, 1, 3, 2), style('hands', 'With hands', 2, 2, 3, 3), style('zones', 'Several places', 2, 2, 4, 3)], false),
-  type('calendar', EVERYDAY, 'Calendar', 'The month, this week or just today.', [style('month', 'Month', 3, 5, 4, 5), style('week', 'Week', 3, 2, 4, 2), style('day', 'Today', 2, 2, 2, 2)], false),
+  type('calendar', EVERYDAY, 'Calendar', 'Today, this week or whole months, as much as fits.', [style('auto', 'As much as fits', 1, 1, 4, 5), style('day', 'Only today', 1, 1, 2, 2)], false),
   type('weather', EVERYDAY, 'Weather', 'Now, the next hours and the next days.', [style('auto', 'As much as fits', 2, 2, 4, 3), style('now', 'Now', 2, 2, 3, 2), style('hours', 'Next hours', 3, 2, 5, 3), style('days', 'Next days', 2, 2, 3, 5)], false),
   type('countdown', EVERYDAY, 'Countdown', 'Days until a birthday, a holiday or a release.', [style('days', 'Days', 2, 2, 3, 2), style('exact', 'To the minute', 3, 2, 4, 2), style('list', 'Several days', 2, 2, 4, 3)], false),
   type('timer', EVERYDAY, 'Timer', 'Counts down for tea, laundry or a stretch of work.', [style('digits', 'Digits', 2, 2, 3, 2), style('ring', 'Ring', 2, 2, 3, 3)], false),
@@ -156,3 +156,8 @@ export function nextDay(item: DayItem, today: Date): Date | null {
 }
 /** Whole days between two dates; summer time does not count. */
 export const daysBetween = (from: Date, to: Date): number => Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86_400_000);
+/** ISO week: the one with the Thursday. */
+export function weekOf(d: Date): number {
+  const thursday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + 3);
+  return Math.ceil((daysBetween(new Date(thursday.getFullYear(), 0, 1), thursday) + 1) / 7);
+}

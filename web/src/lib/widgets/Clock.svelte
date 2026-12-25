@@ -95,20 +95,21 @@
 {/if}
 
 <style>
+  .ck > * { --day: clamp(13px, min(9cqh, 6cqw), 26px); }
   .ck { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 100%; min-height: 0; }
-  .ck-time { --size: min(33cqw, 100cqh - 26px); display: flex; align-items: baseline; gap: 0.12em; font-size: clamp(20px, var(--size), 120px); font-weight: 600; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .ck.has-seconds .ck-time { --size: min(22cqw, 100cqh - 26px); }
-  .ck.is-12 .ck-time { --size: min(26cqw, 100cqh - 26px); }
-  .ck.has-seconds.is-12 .ck-time { --size: min(18cqw, 100cqh - 26px); }
+  .ck-time { --size: min(33cqw, 100cqh - var(--day) * 1.3 - 10px); display: flex; align-items: baseline; gap: 0.12em; font-size: clamp(20px, var(--size), 280px); font-weight: 600; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ck.has-seconds .ck-time { --size: min(22cqw, 100cqh - var(--day) * 1.3 - 10px); }
+  .ck.is-12 .ck-time { --size: min(26cqw, 100cqh - var(--day) * 1.3 - 10px); }
+  .ck.has-seconds.is-12 .ck-time { --size: min(18cqw, 100cqh - var(--day) * 1.3 - 10px); }
   .ck-time small { font-size: 0.4em; font-weight: 500; letter-spacing: 0; color: var(--ink-muted); }
-  .ck-day { display: flex; justify-content: center; gap: var(--space-2); max-width: 100%; font-size: 14px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; }
+  .ck-day { display: flex; justify-content: center; gap: var(--space-2); max-width: 100%; font-size: var(--day); line-height: 1.3; color: var(--ink-muted); white-space: nowrap; }
   .ck-day span, .ck-day strong { overflow: hidden; text-overflow: ellipsis; }
   .ck-day strong { font-weight: 500; color: var(--ink); }
   @container (max-height: 52px) {
     .ck-day { display: none; }
     .ck-time { font-size: min(33cqw, 100cqh); }
   }
-  @container (max-width: 190px) { .ck-day { font-size: 13px; } .ck-day strong + span { display: none; } }
+  @container (max-width: 190px) { .ck-day strong + span { display: none; } }
   svg { flex: 1; min-height: 0; width: 100%; }
   line { stroke: var(--ink); stroke-linecap: round; }
   .ck-mark { stroke: var(--ink-muted); stroke-width: 1.6; }

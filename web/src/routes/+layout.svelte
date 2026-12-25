@@ -76,7 +76,7 @@
 {#if onLogin}
   {@render children()}
 {:else}
-  {#snippet ground()}<AsciiLayer variant={horizon} cell={11} strength={0.28} />{/snippet}
+  {#snippet ground()}<AsciiLayer variant={horizon} cell={11} strength={0.28} drift />{/snippet}
   {#snippet backdrop()}<Background background={home.pageBackground} isPage />{/snippet}
   {@const isPageWide = hasBackground(home.pageBackground)}
   <LauncherFrame name="Autoland" sub={domain} principal={session.user} accountItems={accountMenu} groundHeight="56%" ground={home.hasGround && !isPageWide ? ground : undefined} backdrop={isPageWide ? backdrop : undefined}>

@@ -1,8 +1,8 @@
 <script lang="ts">
   /** Calendar and countdown: everything about dates. */
-  import { Calendar } from '@aelytud/kronos-ui';
   import { daysBetween, flag, isoDay, list, nextDay, str, type DayItem } from './catalog.js';
   import { clock } from './live.svelte.js';
+  import CalendarView from './CalendarView.svelte';
   import State from './State.svelte';
 
   interface Props {
@@ -17,14 +17,6 @@
   const time = clock(() => 60_000);
   const now = $derived(time.now);
   const text = (d: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options).format(d);
-
-  // --- Calendar
-  const week = $derived(Array.from({ length: 7 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + i)));
-  /** ISO week: the one with the Thursday. */
-  const weekNumber = $derived.by(() => {
-    const thursday = week[3]!;
-    return Math.ceil((daysBetween(new Date(thursday.getFullYear(), 0, 1), thursday) + 1) / 7);
-  });
 
   // --- Countdown
   const SAMPLE: DayItem[] = $derived([
@@ -59,21 +51,7 @@
 </script>
 
 {#if kind === 'calendar'}
-  {#if look === 'week'}
-    <div class="dy-week">
-      <span class="dy-head"><strong>{text(now, { month: 'long', year: 'numeric' })}</strong><span>Week {weekNumber}</span></span>
-      <ol>
-        {#each week as d (d.getTime())}
-          {@const isToday = isoDay(d) === isoDay(now)}
-          <li class:is-today={isToday} class:is-weekend={d.getDay() % 6 === 0} aria-current={isToday ? 'date' : undefined}><span>{text(d, { weekday: 'short' }).slice(0, 2)}</span><b>{d.getDate()}</b></li>
-        {/each}
-      </ol>
-    </div>
-  {:else if look === 'day'}
-    <div class="dy-day"><span class="dy-accent">{text(now, { weekday: 'long' })}</span><b>{now.getDate()}</b><span>{text(now, { month: 'long' })}, week {weekNumber}</span></div>
-  {:else}
-    <div class="dy-month"><Calendar value={null} today={now} /></div>
-  {/if}
+  <CalendarView {now} {look} />
 {:else if look === 'list'}
   {#if several.length}
     <ul class="w-list">
@@ -99,34 +77,15 @@
 
 <style>
   b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .dy-month { display: flex; align-items: center; height: 100%; }
-  /* The days here are for reading; picking one would do nothing. */
-  .dy-month :global(.u-cal) { width: 100%; }
-  .dy-month :global(.u-cal-grid) { grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: center; }
-  .dy-month :global(.u-cal-day) { pointer-events: none; }
-  .dy-month :global(.u-cal-day.is-today) { width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--bg-000); }
-  .dy-month :global(.u-cal-day.is-today::after) { display: none; }
-  .dy-week { container-type: size; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-2); height: 100%; }
-  .dy-head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 13px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; }
-  .dy-head strong { font-weight: 600; color: var(--ink); }
-  ol { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; }
-  ol li { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-  ol b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 15px; font-weight: 500; color: var(--ink); }
-  .is-weekend b { color: var(--ink-muted); }
-  .is-today { color: var(--ink); }
-  .is-today b { background: var(--ink); color: var(--bg-000); font-weight: 600; }
-  @container (max-width: 220px) { ol b { width: 24px; height: 24px; font-size: 13px; } }
-  .dy-day { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; font-size: 13px; line-height: 18px; color: var(--ink-muted); white-space: nowrap; }
-  .dy-day b { font-size: min(100cqh - 38px, 60cqw); line-height: 1.06; letter-spacing: -0.03em; color: var(--ink); }
-  .dy-accent { font-weight: 500; color: var(--accent); }
   .dy-count { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-1); height: 100%; }
-  .dy-exact { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); height: 40px; overflow: hidden; }
-  .dy-exact span { display: flex; align-items: baseline; gap: var(--space-1); font-size: 13px; line-height: 40px; color: var(--ink-muted); }
-  .dy-exact b { font-size: 30px; letter-spacing: -0.02em; color: var(--ink); }
-  .dy-under { display: flex; flex-direction: column; margin: 0; font-size: 14px; line-height: 20px; }
+  .dy-count .w-big { font-size: clamp(28px, min(50cqh, 22cqw), 180px); }
+  .dy-exact { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); overflow: hidden; }
+  .dy-exact span { display: flex; align-items: baseline; gap: var(--space-1); font-size: clamp(13px, min(12cqh, 4cqw), 22px); line-height: 1.4; color: var(--ink-muted); }
+  .dy-exact b { font-size: clamp(26px, min(34cqh, 11cqw), 84px); line-height: 1.18; letter-spacing: -0.02em; color: var(--ink); }
+  .dy-under { display: flex; flex-direction: column; margin: 0; font-size: clamp(14px, min(12cqh, 6cqw), 22px); line-height: 1.4; }
   .dy-under > *, .dy-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dy-under strong { font-weight: 500; }
-  .dy-under span { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+  .dy-under span { font-size: clamp(13px, 0.8em, 17px); line-height: 1.4; color: var(--ink-muted); }
   .dy-name { display: flex; flex-direction: column; min-width: 0; }
   .dy-name span + span { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
   .w-row strong { flex: none; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }

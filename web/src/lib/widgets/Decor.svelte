@@ -48,11 +48,11 @@
   .dc { container-type: size; display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); height: 100%; min-height: 0; overflow: hidden; }
   .dc.is-center { align-items: center; text-align: center; }
   p, h2 { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dc-hello { flex: none; font-size: clamp(20px, min(7cqw, 38cqh), 56px); line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
-  .dc-line { flex: none; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+  .dc-hello { flex: none; font-size: clamp(20px, min(7cqw, 38cqh), 88px); line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+  .dc-line { flex: none; font-size: clamp(14px, min(3cqw, 15cqh), 20px); line-height: 1.4; color: var(--ink-muted); }
   @container (max-height: 64px) { .dc-line { display: none; } }
   .dc-head { display: flex; align-items: flex-end; height: 100%; min-height: 0; }
-  h2 { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  h2 { font-size: clamp(22px, min(60cqh, 9cqw), 72px); line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
   .is-small h2, .is-line h2 { font-size: 16px; line-height: 24px; letter-spacing: 0; }
   .is-line { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line-strong); }
   .dc-art { position: relative; height: 100%; }

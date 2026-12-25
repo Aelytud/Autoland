@@ -167,6 +167,15 @@
   // --- Changing the page --------------------------------------------------------------------------------------
   let isCustomizing = $state(false);
   let isEditing = $state(false);
+  // Someone who moves things must not mark or drag the text of the page; fields still work.
+  $effect(() => {
+    if (!isEditing) return;
+    getSelection()?.removeAllRanges();
+    document.body.style.userSelect = 'none';
+    return () => {
+      document.body.style.userSelect = '';
+    };
+  });
   let guidesOpen = $state(false);
   let board = $state<Board | null>(null);
   async function editPage(): Promise<void> {
@@ -247,7 +256,7 @@
   });
 </script>
 
-<svelte:document {onvisibilitychange} />
+<svelte:document {onvisibilitychange} ondragstart={(e) => isEditing && e.preventDefault()} />
 
 {#snippet grid(list: Item[], look: AppView, label: string, isSortable = false)}
   <div class="pg-grid is-{look}" role="group" aria-label={label}>

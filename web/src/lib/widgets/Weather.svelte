@@ -55,7 +55,7 @@
     const [rise, set] = [data?.daily.sunrise[0]?.slice(11, 16) ?? '06:00', data?.daily.sunset[0]?.slice(11, 16) ?? '20:00'];
     return time.slice(11, 16) < rise || time.slice(11, 16) >= set;
   };
-  const hours = $derived(data ? data.hourly.time.map((time, i) => ({ time, code: data.hourly.weather_code[i] ?? 0, t: data.hourly.temperature_2m[i], rain: data.hourly.precipitation_probability[i] ?? 0 })).slice(1, 13).filter((_, i) => i % 2 === 0) : []);
+  const hours = $derived(data ? data.hourly.time.map((time, i) => ({ time, code: data.hourly.weather_code[i] ?? 0, t: data.hourly.temperature_2m[i], rain: data.hourly.precipitation_probability[i] ?? 0 })).slice(1, 13): []);
   const days = $derived(data ? data.daily.time.map((d, i) => ({ d, name: i === 0 ? 'Today' : new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(`${d}T12:00`)), code: data.daily.weather_code[i] ?? 0, max: data.daily.temperature_2m_max[i], min: data.daily.temperature_2m_min[i], rain: data.daily.precipitation_probability_max[i] ?? 0 })) : []);
   const details = $derived(data && flag(config, 'details') ? [`Feels like ${deg(data.current.apparent_temperature)}`, `Wind ${Math.round(isF ? data.current.wind_speed_10m / 1.609 : data.current.wind_speed_10m)} ${isF ? 'mph' : 'km/h'}`, `Humidity ${Math.round(data.current.relative_humidity_2m)} %`, data.daily.sunset[0] ? `Sunset ${data.daily.sunset[0].slice(11, 16)}` : ''].filter(Boolean) : []);
 </script>
@@ -103,8 +103,14 @@
   .we-in { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-3); height: 100%; min-height: 0; }
   .we-now { flex: none; display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
   .we-icon { flex: none; display: grid; }
-  .we-now strong { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .we-text, .we-range { display: flex; flex-direction: column; min-width: 0; font-size: 14px; line-height: 20px; }
+  /* The icon has its size from a style of its own. */
+  .we-icon :global(svg) { width: clamp(30px, min(18cqh, 12cqw), 72px) !important; height: auto !important; aspect-ratio: 1; }
+  .we.is-now strong { font-size: clamp(34px, min(48cqh, 20cqw), 140px); }
+  .we.is-now .we-icon :global(svg) { width: clamp(30px, min(42cqh, 17cqw), 110px) !important; }
+  .we.is-now .we-text, .we.is-now .we-range { font-size: clamp(14px, min(11cqh, 4.6cqw), 26px); }
+  .we.is-now .we-now { gap: clamp(var(--space-3), 4cqw, var(--space-8)); }
+  .we-now strong { font-size: clamp(34px, min(20cqh, 14cqw), 84px); line-height: 1.18; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .we-text, .we-range { display: flex; flex-direction: column; min-width: 0; font-size: clamp(14px, min(7cqh, 3.4cqw), 20px); line-height: 1.43; }
   .we-text { flex: 1; }
   .we-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .we-range { text-align: right; font-variant-numeric: tabular-nums; }
@@ -114,6 +120,8 @@
   ol { list-style: none; flex: none; margin: 0; padding: 0; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
   b { font-weight: 500; color: var(--ink); }
   .we-hours { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .we-hours li:nth-child(even) { display: none; }
+  @container (min-width: 560px) { .we-hours { grid-template-columns: repeat(12, minmax(0, 1fr)); } .we-hours li:nth-child(even) { display: flex; } }
   .we-hours li { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   /* A day that does not fit wraps out of sight as a whole. */
   .we-days { flex: 1; display: flex; flex-flow: column wrap; min-height: 0; overflow: hidden; }
@@ -127,6 +135,13 @@
   @container (max-height: 104px) { .we-hours, .we-details { display: none; } }
   @container (max-height: 128px) { .we-details { display: none; } }
   @container (min-height: 236px) { .we.is-auto .we-days { display: flex; } }
+  @container (min-height: 105px) and (max-height: 235px) { .we.is-auto .we-now strong { font-size: clamp(34px, min(28cqh, 14cqw), 84px); } }
+  /* A list as wide as this has its numbers too far from the names. */
+  @container (min-height: 236px) and (max-height: 440px) and (min-width: 560px) {
+    .we.is-auto .we-days { display: none; }
+    .we.is-auto .we-week { display: grid; }
+    .we.is-auto .we-week li:first-child { display: none; }
+  }
   /* Next days without the height for a list: the week in a row, and without the height for both only that. */
   @container (max-height: 209px) {
     .we.is-days .we-days { display: none; }
@@ -139,6 +154,8 @@
     .we.is-days .we-now ~ .we-week li:first-child { display: flex; }
   }
   @container (max-height: 79px) { .we-week :global(.u-icon) { display: none; } }
+  /* Too small for more than now: that in the middle, and larger. */
+  @container (max-height: 104px) and (max-width: 299px) { .we.is-auto .we-in { justify-content: center; } .we.is-auto strong { font-size: clamp(34px, min(48cqh, 22cqw), 60px); } }
   /* One row high and wide: now on the left, the week beside it. */
   @container (max-height: 104px) and (min-width: 300px) {
     .we.is-auto .we-in { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--space-5); }
@@ -153,7 +170,7 @@
     .we-range { margin-left: auto; }
     .we-days .we-rain { display: none; }
     .we-days li { grid-template-columns: minmax(0, 1fr) 20px 32px 32px; }
-    .we-hours li:nth-child(even) { display: none; }
+    .we-hours li:not(:nth-child(4n + 1)) { display: none; }
     .we-hours { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 </style>

@@ -30,6 +30,15 @@
 
   const one = $derived(apps.find((a) => a.id === config.app) ?? (sample ? apps[0] : undefined));
 
+  /** The logo grows with the frame. */
+  let oneWidth = $state(0);
+  let oneHeight = $state(0);
+  const oneLogo = $derived.by(() => {
+    if (!oneHeight) return look === 'row' ? 32 : 44;
+    const room = look === 'tile' ? Math.min(oneHeight > 86 ? oneHeight - 32 : oneHeight, oneWidth * 0.62) : look === 'row' ? Math.min(oneHeight - 4, oneWidth * 0.24) : Math.min(oneHeight * 0.42, oneWidth * 0.2);
+    return Math.round(Math.min(look === 'tile' ? 132 : 72, Math.max(look === 'tile' ? 28 : 32, room)));
+  });
+
   const source = $derived(str(config, 'source', 'favorites'));
   const chosen = $derived.by(() => {
     const found = find(source === 'favorites' ? pins : source === 'recent' ? recent : list<string>(config, 'apps'));
@@ -72,8 +81,8 @@
 {#if kind === 'app'}
   {#if one}
     {@const p = purpose(one)}
-    <a class="ap-one is-{look}" data-app={one.id} href={one.launchUrl} {target} {rel} title={look === 'tile' ? one.name : undefined} onclick={() => onlaunch?.(one.id)}>
-      <AppLogo app={one} size={look === 'row' ? 32 : look === 'tile' ? 60 : 44} />
+    <a bind:clientWidth={oneWidth} bind:clientHeight={oneHeight} class="ap-one is-{look}" data-app={one.id} href={one.launchUrl} {target} {rel} title={look === 'tile' ? one.name : undefined} onclick={() => onlaunch?.(one.id)}>
+      <AppLogo app={one} size={oneLogo} />
       <span class="ap-text">
         <strong>{one.name}</strong>
         {#if look === 'card'}<span>{p.what || one.description || hostOf(one.launchUrl)}</span>{/if}
@@ -123,7 +132,7 @@
   </ul>
 {:else}
   <div class="ap-sum">
-    <p class="w-big">{working.length}<small>of {watched.length} apps are working</small></p>
+    <p class="w-big">{working.length}<small>of {watched.length} working</small></p>
     {#if troubled.length}
       <ul class="w-list">
         {#each troubled as a (a.id)}
@@ -153,7 +162,7 @@
   .ap-one.is-card { align-items: flex-start; }
   .ap-text { display: flex; flex-direction: column; min-width: 0; max-width: 100%; font-size: 14px; line-height: 20px; }
   .ap-text strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .is-tile .ap-text { align-items: center; }
+  .is-tile .ap-text { align-items: center; font-size: clamp(14px, 8cqh, 18px); line-height: 1.43; }
   .is-card .ap-text strong { font-size: 16px; line-height: 22px; font-weight: 600; }
   .is-card .ap-text span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; color: var(--ink-muted); }
   @container (max-height: 86px) { .is-tile .ap-text { display: none; } }
