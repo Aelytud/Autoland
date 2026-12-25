@@ -12,8 +12,8 @@ As the first user-facing platform app in the homelab suite, Autoland establishes
 
 To stay fast, secure, and effortless to operate, Autoland explicitly draws boundaries around the following areas:
 
-- **No database & no UI board editor:** Autoland has no PostgreSQL, SQLite, or embedded state store, and no drag-and-drop admin CMS. Authentik owns application definitions and access policies; GitOps YAML (`autoland.yaml`) owns portal overrides and extra bookmarks; browser `localStorage` owns personal pins and recent launches.
-- **No bloated third-party service widget ecosystem:** Autoland does not embed `*arr` media queues, torrent dashboards, Docker socket integrations, or custom API scrapers for dozens of third-party apps. Health status relies strictly on clean HTTP/HTTPS probing, plus an optional native bridge for Keto Workspaces.
+- **No database & no admin CMS:** Autoland has no PostgreSQL or SQLite. Every person arranges their own start page in the browser (widgets, background, sections), and the server keeps it as a small file. Authentik owns application definitions and access policies; GitOps YAML (`autoland.yaml`) owns portal overrides and extra bookmarks; browser `localStorage` owns recent launches.
+- **No bloated third-party service widget ecosystem:** Autoland does not embed `*arr` media queues, torrent dashboards, Docker socket integrations, or custom API scrapers for dozens of third-party apps. Health status relies strictly on clean HTTP/HTTPS probing. Widgets with service data exist for the Kronos apps only (Halcyon, Homemanager, Keto, Acheron); everything else can be linked or embedded.
 - **No reverse-proxy or SSO-gateway role:** Autoland does not terminate traffic for downstream applications or act as an auth outpost. Applications keep their own Ingress/Gateway routes and Authentik policies.
 
 ---
@@ -47,7 +47,7 @@ To stay fast, secure, and effortless to operate, Autoland explicitly draws bound
 - **Instant Fuzzy Search:** Client-side search across application names, slugs, groups, descriptions, publishers, and YAML tags.
 - **Command Palette (`Cmd/Ctrl+K` or `/`):** Keyboard-first launcher supporting arrow navigation (`↑`/`↓`), `Enter` to open, `Cmd/Ctrl+Enter` to open in a new tab, and quick actions (refresh catalog, toggle density, switch theme/settings).
 - **Group Filtering & Density Toggle:** Quick category filter pills derived from Authentik groups + YAML `groupOrder`, and a switch between **Grid** (rich cards) and **Compact** (high-density list) layouts.
-- **Client-Side Favorites & Recents:** Users can pin favorite applications and view recently launched apps. Preferences are stored in browser `localStorage` scoped by user `uid`—preserving a zero-database backend.
+- **Client-Side Favorites & Recents:** Users can pin favorite applications and view recently launched apps. Favorites belong to the start page kept by the server; recent launches stay in the browser.
 
 ### 3.3 Declarative YAML Overrides & RBAC Bookmarks
 
@@ -63,7 +63,10 @@ To stay fast, secure, and effortless to operate, Autoland explicitly draws bound
 - **ForwardAuth-Friendly Probing:** Defaults to `followRedirects: false` and allows per-app `probeExpectedStatus` (e.g. accepting `302` or `401` redirects to Authentik) or an internal cluster `probeUrl` (e.g. `http://immich-server.media.svc.cluster.local:2283/api/server/ping`) to test the real service rather than the login wall.
 - **Zero Information Leakage & SSRF Safety:** Connection-time IP verification blocks loopback and cloud metadata endpoints, while `/api/v1/status` and SSE streams strictly filter status events to only the applications the requesting user is authorized to view.
 
-### 3.5 Lightweight Start-Page Widgets
+### 3.5 Personal Start Page
+
+Every person has their own widget grid, background, header, sections and app order. See
+[configuration.md](../configuration.md) for what each widget needs. The points below are the original plan.
 
 - **Greeting & Clock Header:** Compact, time-aware greeting (`Good morning, <user>`) with configurable `12h`/`24h` clock and date display integrated cleanly above the search/catalog area.
 - **Portal Summary:** Optional compact counter showing accessible apps and healthy/degraded counts.

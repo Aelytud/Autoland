@@ -1,4 +1,5 @@
 import { ASCII_STYLES, type AsciiStyle, type AsciiStyleId } from '@aelytud/kronos-ui';
+import { PHOTOS, type Background, type Photo } from './home.js';
 
 function register(style: AsciiStyle): AsciiStyleId {
   const id = style.id as AsciiStyleId;
@@ -22,3 +23,11 @@ export const horizon = register({
     }
   }
 });
+
+const ART_NAMES: Record<string, string> = { grain: 'Fine grain', weather: 'Weather chart', hexdump: 'Hex dump', contours: 'Contours', wind: 'Wind', hill: 'Hill', sand: 'Sand' };
+export const ARTS: { id: AsciiStyleId; label: string }[] = ASCII_STYLES.map((s) => ({ id: s.id, label: ART_NAMES[s.id] ?? s.name }));
+
+const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);
+/** What is on show today. */
+export const photoOf = (b: Background): Photo => (b.daily ? PHOTOS[today() % PHOTOS.length]! : b.photo);
+export const artOf = (b: Background): AsciiStyleId => (b.daily ? ARTS[today() % ARTS.length]!.id : (ARTS.find((a) => a.id === b.art)?.id ?? 'contours'));

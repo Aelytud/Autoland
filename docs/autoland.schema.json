@@ -208,6 +208,12 @@
     "widgets": {
       "$ref": "#/$defs/WidgetsConfig",
       "default": {
+        "cluster": {
+          "metrics_url": null
+        },
+        "feeds": {
+          "enabled": true
+        },
         "greeting": {
           "clock_format": "24h",
           "enabled": true,
@@ -221,6 +227,11 @@
           "shared_secret": null,
           "shared_secret_header": "x-kronos-proxy-secret",
           "timeout_ms": 2000
+        },
+        "weather": {
+          "enabled": true,
+          "forecast_url": "https://api.open-meteo.com/v1/forecast",
+          "places_url": "https://geocoding-api.open-meteo.com/v1/search"
         }
       }
     }
@@ -568,6 +579,21 @@
         "12h"
       ]
     },
+    "ClusterWidgetConfig": {
+      "description": "State of the Kubernetes nodes, for admins.",
+      "type": "object",
+      "properties": {
+        "metrics_url": {
+          "description": "Prometheus or `VictoriaMetrics` with node exporter and kube-state-metrics.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "DensityMode": {
       "type": "string",
       "enum": [
@@ -670,6 +696,17 @@
           "description": "Scope requested in addition to `openid`; its mapping returns the claim below.",
           "type": "string",
           "default": "directory"
+        }
+      },
+      "additionalProperties": false
+    },
+    "FeedsWidgetConfig": {
+      "description": "Headlines of news feeds on the internet, read by the server.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -1469,9 +1506,40 @@
       },
       "additionalProperties": false
     },
+    "WeatherWidgetConfig": {
+      "description": "Weather from Open-Meteo or a server with the same API. The server asks, not the browser.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "forecast_url": {
+          "type": "string",
+          "default": "https://api.open-meteo.com/v1/forecast"
+        },
+        "places_url": {
+          "type": "string",
+          "default": "https://geocoding-api.open-meteo.com/v1/search"
+        }
+      },
+      "additionalProperties": false
+    },
     "WidgetsConfig": {
       "type": "object",
       "properties": {
+        "cluster": {
+          "$ref": "#/$defs/ClusterWidgetConfig",
+          "default": {
+            "metrics_url": null
+          }
+        },
+        "feeds": {
+          "$ref": "#/$defs/FeedsWidgetConfig",
+          "default": {
+            "enabled": true
+          }
+        },
         "greeting": {
           "$ref": "#/$defs/GreetingWidgetConfig",
           "default": {
@@ -1490,6 +1558,14 @@
             "shared_secret": null,
             "shared_secret_header": "x-kronos-proxy-secret",
             "timeout_ms": 2000
+          }
+        },
+        "weather": {
+          "$ref": "#/$defs/WeatherWidgetConfig",
+          "default": {
+            "enabled": true,
+            "forecast_url": "https://api.open-meteo.com/v1/forecast",
+            "places_url": "https://geocoding-api.open-meteo.com/v1/search"
           }
         }
       },

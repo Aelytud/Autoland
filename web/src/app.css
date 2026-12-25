@@ -1,3 +1,15 @@
 @import "@aelytud/kronos-ui/styles.css";
 @import "tailwindcss";
 @import "@aelytud/kronos-ui/tailwind.css";
+
+/* What cards, widgets and lists of the start page lie on; each person chooses one. */
+.sf { border-radius: var(--radius-lg); color: var(--ink); }
+.sf.is-outline { background: var(--bg-100); box-shadow: inset 0 0 0 1px var(--line); }
+.sf.is-filled { --line: var(--line-strong); background: var(--bg-200); }
+.sf.is-glass { background: color-mix(in srgb, var(--bg-100) 72%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
+a.sf { text-decoration: none; transition: background-color 120ms ease, box-shadow 120ms ease; }
+a.sf.is-outline:hover, a.sf.is-outline.is-active { background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--line-strong); }
+a.sf.is-filled:hover, a.sf.is-filled.is-active { background: var(--bg-300); }
+a.sf.is-glass:hover, a.sf.is-glass.is-active { background: color-mix(in srgb, var(--bg-200) 88%, transparent); }
+a.sf.is-plain:hover, a.sf.is-plain.is-active { background: var(--hover); }
+a.sf:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

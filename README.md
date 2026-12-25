@@ -1,7 +1,7 @@
 # Autoland
 
-Stateless application portal: it shows every user exactly the applications Authentik allows them,
-plus bookmarks, live health status and an optional Keto workspace widget.
+Application portal: it shows every user exactly the applications Authentik allows them,
+plus bookmarks, live health status and a start page that everybody arranges to their liking.
 
 ## Features
 
@@ -12,7 +12,9 @@ plus bookmarks, live health status and an optional Keto workspace widget.
   bookmarks restricted to groups. Changes are hot reloaded.
 - **SSRF-safe health checks** with per-user filtered status and SSE.
 - **Hardened icon proxy**: origin allow-list, size and MIME limits, sandboxed SVG.
-- **Kronos UI**: command palette, grid/table views, pins and recent apps, themes.
+- **Personal start page**: widgets on a grid (weather, calendar, notes, feeds, status of the other
+  Kronos apps and more), background, header, sections and app order. Kept per person on the server.
+- **Kronos UI**: search, favorites and recent apps, keyboard control, themes.
 - **Sign-in** through the shared Kronos auth: Authentik OIDC, Authentik proxy outpost
   (forward auth), local accounts, and dev mode.
 

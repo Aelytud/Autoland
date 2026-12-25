@@ -123,3 +123,10 @@ widgets:
     public_url: "https://keto.example.com"
     timeout_ms: 2000
     # shared secret for Keto forward auth: AUTOLAND_WIDGETS__KETO__SHARED_SECRET
+  weather:
+    enabled: true
+  feeds:
+    enabled: true
+  cluster:
+    # Prometheus or VictoriaMetrics, for the cluster widget of admins
+    metrics_url: "http://prometheus.monitoring.svc.cluster.local:9090"

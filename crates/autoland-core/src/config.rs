@@ -313,6 +313,49 @@ impl Default for SsrfConfig {
 pub struct WidgetsConfig {
     pub greeting: GreetingWidgetConfig,
     pub keto: KetoWidgetConfig,
+    pub weather: WeatherWidgetConfig,
+    pub feeds: FeedsWidgetConfig,
+    pub cluster: ClusterWidgetConfig,
+}
+
+/// Weather from Open-Meteo or a server with the same API. The server asks, not the browser.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct WeatherWidgetConfig {
+    pub enabled: bool,
+    pub forecast_url: String,
+    pub places_url: String,
+}
+
+impl Default for WeatherWidgetConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            forecast_url: "https://api.open-meteo.com/v1/forecast".to_string(),
+            places_url: "https://geocoding-api.open-meteo.com/v1/search".to_string(),
+        }
+    }
+}
+
+/// Headlines of news feeds on the internet, read by the server.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FeedsWidgetConfig {
+    pub enabled: bool,
+}
+
+impl Default for FeedsWidgetConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+/// State of the Kubernetes nodes, for admins.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClusterWidgetConfig {
+    /// Prometheus or `VictoriaMetrics` with node exporter and kube-state-metrics.
+    pub metrics_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -555,6 +598,18 @@ impl kronos_config::AppConfig for Config {
             }
             if let Some(url) = k.public_url.as_deref().filter(|u| !u.trim().is_empty()) {
                 check_url(v, "public_url", url);
+            }
+        });
+        v.section("widgets.weather", |v| {
+            let w = &self.widgets.weather;
+            if w.enabled {
+                check_url(v, "forecast_url", &w.forecast_url);
+                check_url(v, "places_url", &w.places_url);
+            }
+        });
+        v.section("widgets.cluster", |v| {
+            if let Some(url) = self.widgets.cluster.metrics_url.as_deref() {
+                check_url(v, "metrics_url", url);
             }
         });
     }

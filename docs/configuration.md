@@ -54,14 +54,48 @@ autoland schema --output docs/autoland.schema.json          # regenerate the sch
 | `overrides` | `hidden_slugs`, `group_order`, `groups.<name>.{title,icon}`, `apps.<slug>.{group,sort_order,tags,badge,probe_url,probe_expected_status,probe_disabled,…}` | yes |
 | `bookmarks` | Extra entries (`id`, `name`, `group`, `url`, `icon`, `allowed_groups`, `probe_*`) | yes |
 | `health` | Prober: `enabled`, `interval_secs`, `timeout_ms`, `concurrency`, `degraded_threshold_ms`, `expected_statuses`, `follow_redirects`, `ssrf.{block_loopback,block_link_local,blocked_cidrs}` | yes |
-| `widgets` | `greeting.{enabled,clock_format,show_stats_summary}`, `keto.{enabled,mode,base_url,public_url,timeout_ms,shared_secret_header,shared_secret}` | yes |
+| `widgets` | `greeting.{enabled,clock_format,show_stats_summary}`, `keto.{enabled,mode,base_url,public_url,timeout_ms,shared_secret_header,shared_secret}`, `weather.{enabled,forecast_url,places_url}`, `feeds.enabled`, `cluster.metrics_url` | yes |
 
 ¹ `request_timeout_ms` applies on restart.
 
 Hot reload: when the config file changes (ConfigMap update), Autoland validates the new file and
 applies it. If it is invalid, Autoland keeps the old config and logs the errors.
 
-## Keto widget
+## Personal start pages
+
+Everybody arranges their own page: widgets, background, header, sections and apps. The server keeps
+it next to the RBAC file, in `homes/` in the folder of `rbac_store_path`. Without `rbac_store_path`
+the pages live in memory and are gone after a restart; the browser then sends its own copy again, without own pictures.
+Use a persistent volume. With a `ReadWriteOnce` volume run one replica.
+
+A page is at most 512 KB with 100 widgets. A person may keep 40 pictures of up to 1.8 MB each.
+Pictures that no page uses are deleted after a day.
+
+## Widgets
+
+| Widget | Needs |
+| --- | --- |
+| Clock, calendar, countdown, web search, one app, several apps, links, app status, note, to-do list, picture | nothing |
+| Web page | The other page must allow to be embedded, and must use https. |
+| Weather | `widgets.weather.enabled` (default on). The server asks Open-Meteo, or a server with the same API in `forecast_url` and `places_url`. |
+| News | `widgets.feeds.enabled` (default on). The server reads the feed. Private and local addresses are refused. |
+| Servers | `widgets.cluster.metrics_url`: Prometheus or VictoriaMetrics with node exporter and kube-state-metrics. Admins only. |
+| Halcyon, Homemanager, Keto, Acheron | The browser asks the app itself, with the session of the user. The app must list the address of Autoland in its `server.cors_allowed_origins`. |
+
+A widget that cannot get its data says why and stays in its place.
+
+## Admin tools
+
+Tools for running the homelab stand in their own section at the end. The group of an app decides:
+
+- A group that starts with `admin`, `infra`, `ops` or `monitoring` makes it an admin tool.
+- A group that starts with `app`, `everyone`, `everyday` or `family` makes it an everyday app.
+- With any other group, known tools such as Grafana, Headlamp, AIOStreams, Argo CD and Proxmox count as admin tools.
+
+Set the group in Authentik or with `overrides.apps.<slug>.group`. This only sorts the page. Who may
+open an app is decided by the policies in Authentik, and apps without access are not shown.
+
+## Keto bridge
 
 - `server_proxy` (default): Autoland calls `<base_url>/api/v1/workspaces` as the user, using
   Keto's forward-auth headers plus `shared_secret`.

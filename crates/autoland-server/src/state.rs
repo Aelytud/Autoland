@@ -9,8 +9,10 @@ use kronos_http::CancellationToken;
 use kronos_rbac::{MemoryRbacStore, RbacService};
 
 use crate::guides::GuideStore;
+use crate::home::HomeStore;
 use crate::keto::KetoClient;
 use crate::rate_limit::UserRateLimiter;
+use crate::widgets::WidgetClient;
 
 /// Shared application state injected into handlers.
 #[derive(Clone)]
@@ -23,6 +25,8 @@ pub struct AppState {
     pub rate_limiter: UserRateLimiter,
     pub rbac: RbacService,
     pub guides: GuideStore,
+    pub homes: HomeStore,
+    pub widgets: WidgetClient,
     pub sse_per_user: Arc<DashMap<String, usize>>,
     pub sse_total: Arc<AtomicUsize>,
     pub shutdown: CancellationToken,
@@ -41,6 +45,7 @@ impl AppState {
         let health_cfg = cfg.clone();
         health.sync_static_targets(&health_cfg);
         let guides = GuideStore::open(&health_cfg);
+        let homes = HomeStore::open(&health_cfg);
 
         Ok(Self {
             config,
@@ -51,6 +56,8 @@ impl AppState {
             rate_limiter: UserRateLimiter::new(),
             rbac,
             guides,
+            homes,
+            widgets: WidgetClient::new()?,
             sse_per_user: Arc::new(DashMap::new()),
             sse_total: Arc::new(AtomicUsize::new(0)),
             shutdown,

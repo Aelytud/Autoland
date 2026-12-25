@@ -1,8 +1,9 @@
 # Architecture
 
-Autoland is a stateless application portal. Authentik is the source of truth for applications
-and access. `autoland.yaml` adds overlays (groups, ordering, badges, bookmarks, probes). The
-browser keeps personal pins and recent apps in `localStorage`. Autoland has no database.
+Autoland is an application portal. Authentik is the source of truth for applications
+and access. `autoland.yaml` adds overlays (groups, ordering, badges, bookmarks, probes). Every
+person's own start page is a JSON file on the volume, with a copy in `localStorage`. Recent apps stay
+in the browser. Autoland has no database.
 
 Platform concerns (HTTP stack, auth, config loading, telemetry, error format) come from the
 shared Kronos crates. See
@@ -15,7 +16,9 @@ shared Kronos crates. See
              └──────────────────────────────────────────────┘
    autoland server ──► Authentik API (/api/v3)      catalog, check_access, icons
                    ──► health targets (SSRF-safe)   background prober
-                   ──► Keto (/api/v1/workspaces)    optional widget
+                   ──► Keto (/api/v1/workspaces)    optional bridge
+                   ──► Open-Meteo, news feeds, metrics   widgets
+   browser         ──► Halcyon, Homemanager, Keto, Acheron   widgets, with the user's session (CORS)
    Prometheus ──► autoland :9090 /metrics, kubelet ──► :9090 /healthz /readyz
 ```
 
@@ -26,7 +29,7 @@ shared Kronos crates. See
 | `autoland-core` | `Config` (platform sections + portal/authentik/overrides/bookmarks/health/widgets/limits), validation, schema |
 | `autoland-authentik` | Authentik v3 client (user-token and service-token modes), caches, overlay merge (`merge_portal_catalog`), icon proxy |
 | `autoland-health` | Target registry, SSRF-safe prober, broadcast of state changes |
-| `autoland-server` | `/api/v1` routes, per-user rate limits, SSE, Keto bridge |
+| `autoland-server` | `/api/v1` routes, per-user rate limits, SSE, start pages, widget data, Keto bridge |
 | `autoland-cli` | `autoland` binary: startup sequence, config hot reload, subcommands |
 | `kronos-*` | Server/admin listeners, middleware, `ApiError`, auth (OIDC, forward auth, local, dev), config loader, telemetry |
 
@@ -66,7 +69,18 @@ A user can only fetch icons of apps in their own catalog.
   user's catalog. A user never learns that an unauthorized service exists. SSE connections are
   capped per user and globally.
 
-## Keto widget
+## Start pages and widgets
+
+`home.rs` stores one file per person and one folder of pictures in `homes/`, beside the RBAC store.
+File names are derived from the subject. The server checks size and shape of a page; the browser
+(`web/src/lib/home.ts`) knows its meaning, fills in defaults and migrates old versions. A page saved
+while the server cannot be reached stays in `localStorage` and is sent later.
+
+`widgets.rs` fetches weather, feeds and cluster numbers and caches them. Feeds use the same
+connection-time address check as the health prober, so they cannot reach the cluster network.
+Cluster numbers are for admins.
+
+## Keto bridge
 
 In `server_proxy` mode the server calls Keto's API. It sends the user identity as Kronos
 forward-auth headers plus `shared_secret`, so the Autoland pod CIDR must be in Keto's
@@ -86,6 +100,13 @@ Platform endpoints (`/api/v1/auth/*`) and the problem+json error format are desc
 | GET | `/api/v1/status` | Health snapshot for the user's apps |
 | GET | `/api/v1/status/events` | SSE: `snapshot`, then `update` events |
 | GET | `/api/v1/widgets/keto` | Keto workspaces of the user |
+| GET, PUT | `/api/v1/home` | The user's own start page |
+| POST | `/api/v1/home/pictures` | Keep a picture (JPEG, PNG, WebP) |
+| GET | `/api/v1/home/pictures/{id}` | One of the user's own pictures |
+| GET | `/api/v1/widgets/places?q=` | Towns for the weather widget |
+| GET | `/api/v1/widgets/weather` | Forecast for a place |
+| GET | `/api/v1/widgets/feed` | Entries of a news feed |
+| GET | `/api/v1/widgets/cluster` | Load of the nodes, admins only |
 
 ## Configuration reload
 

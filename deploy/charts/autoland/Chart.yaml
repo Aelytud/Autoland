@@ -2,8 +2,8 @@ apiVersion: v2
 name: autoland
 description: Application portal powered by Authentik (Kronos platform)
 type: application
-version: 0.9.10
-appVersion: "0.9.10"
+version: 0.9.11
+appVersion: "0.9.11"
 home: https://github.com/Aelytud/Autoland
 sources:
   - https://github.com/Aelytud/Autoland

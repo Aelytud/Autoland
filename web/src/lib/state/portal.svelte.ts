@@ -1,6 +1,7 @@
 import { ApiError, errorMessage, pushToast } from "@aelytud/kronos-ui";
 import { redirectToLogin } from "../api/client.js";
 import { portalApi } from "../api/portal.js";
+import { flushHome, home, setPins, syncHome } from "./home.svelte.js";
 import { session } from "./session.svelte.js";
 import type {
   PortalResponse,
@@ -8,12 +9,21 @@ import type {
   TargetHealth,
 } from "../types/portal.js";
 
+/** Kept per device: what was opened here last. */
 interface StoredPortalPrefs {
-  pinnedIds: string[];
   recentIds: string[];
 }
 
-const MAX_RECENTS = 8;
+const MAX_RECENTS = 12;
+
+function isThisPage(url: string): boolean {
+  try {
+    const { origin, pathname } = new URL(url, location.href);
+    return origin === location.origin && pathname === "/";
+  } catch {
+    return false;
+  }
+}
 
 let settings = $state<SettingsResponse | null>(null);
 let portal = $state<PortalResponse | null>(null);
@@ -22,7 +32,6 @@ let refreshing = $state<boolean>(false);
 let error = $state<string | null>(null);
 let errorCode = $state<string | null>(null);
 
-let pinnedIds = $state<string[]>([]);
 let recentIds = $state<string[]>([]);
 let loadedPrefsForUid: string | undefined;
 
@@ -40,7 +49,6 @@ function loadPrefs(uid: string | null): void {
   loadedPrefsForUid = key;
 
   if (typeof localStorage === "undefined") {
-    pinnedIds = [];
     recentIds = [];
     return;
   }
@@ -48,21 +56,16 @@ function loadPrefs(uid: string | null): void {
   try {
     const raw = localStorage.getItem(storageKey(uid));
     if (!raw) {
-      pinnedIds = [];
       recentIds = [];
       return;
     }
     const parsed = JSON.parse(raw) as Partial<StoredPortalPrefs>;
-    pinnedIds = Array.isArray(parsed.pinnedIds)
-      ? parsed.pinnedIds.filter((s): s is string => typeof s === "string")
-      : [];
     recentIds = Array.isArray(parsed.recentIds)
       ? parsed.recentIds
           .filter((s): s is string => typeof s === "string")
           .slice(0, MAX_RECENTS)
       : [];
   } catch {
-    pinnedIds = [];
     recentIds = [];
   }
 }
@@ -71,7 +74,6 @@ function persistPrefs(): void {
   if (typeof localStorage === "undefined") return;
   try {
     const payload: StoredPortalPrefs = {
-      pinnedIds,
       recentIds,
     };
     localStorage.setItem(
@@ -84,6 +86,7 @@ function persistPrefs(): void {
 }
 
 export function closeSse(): void {
+  flushHome();
   generation++;
   stopSubscription();
 }
@@ -132,7 +135,11 @@ export async function loadPortal(forceRefresh = false): Promise<void> {
       !settings || forceRefresh ? loadSettings() : undefined,
     ]);
     if (current !== generation) return;
-    portal = portalRes;
+    // This page itself needs no card.
+    portal = {
+      ...portalRes,
+      apps: portalRes.apps.filter((a) => !isThisPage(a.launchUrl)),
+    };
     loadPrefs(session.user?.subject ?? null);
 
     const nextIds = portalRes.apps
@@ -196,7 +203,7 @@ export async function bootstrapPortal(): Promise<void> {
   }
 
   if (session.isAdmin || session.can("apps.read")) {
-    await loadPortal(false);
+    await Promise.all([syncHome(user.subject), loadPortal(false)]);
   } else {
     void loadSettings();
     finishLoading();
@@ -228,7 +235,7 @@ export function getPortalErrorCode(): string | null {
 }
 
 export function getPinnedIds(): string[] {
-  return pinnedIds;
+  return home.pins;
 }
 
 export function getRecentIds(): string[] {
@@ -236,25 +243,22 @@ export function getRecentIds(): string[] {
 }
 
 export function isPinned(id: string): boolean {
-  return pinnedIds.includes(id);
+  return getPinnedIds().includes(id);
 }
 
 export function movePin(id: string, target: string): void {
-  const from = pinnedIds.indexOf(id);
-  const to = pinnedIds.indexOf(target);
+  const pins = [...getPinnedIds()];
+  const from = pins.indexOf(id);
+  const to = pins.indexOf(target);
   if (from < 0 || to < 0 || from === to) return;
-  pinnedIds.splice(from, 1);
-  pinnedIds.splice(to, 0, id);
-  persistPrefs();
+  pins.splice(from, 1);
+  pins.splice(to, 0, id);
+  setPins(pins);
 }
 
 export function togglePin(id: string): void {
-  if (isPinned(id)) {
-    pinnedIds = pinnedIds.filter((item) => item !== id);
-  } else {
-    pinnedIds = [...pinnedIds, id];
-  }
-  persistPrefs();
+  const pins = getPinnedIds();
+  setPins(pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id]);
 }
 
 export function recordLaunch(id: string): void {

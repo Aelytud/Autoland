@@ -36,15 +36,16 @@ const KNOWN: Record<string, Purpose> = {
   seafile: { kind: 'keep', title: 'Store and sync files', what: 'Your own cloud drive. Folders stay in sync on every computer, and a link shares them.', put: 'Documents, projects and anything to share', words: ['files', 'dateien', 'drive', 'cloud', 'sync', 'upload', 'share', 'teilen', 'ordner', 'folder'] },
   matrix: { kind: 'together', title: 'Chat with family and friends', what: 'Private messages and group chats, encrypted end to end. Use the Element app on the phone.', words: ['chat', 'messages', 'nachrichten', 'schreiben', 'element', 'gruppe', 'group', 'call', 'anruf'] },
   element: { kind: 'together', title: 'Chat with family and friends', what: 'Private messages and group chats, encrypted end to end. Use the Element app on the phone.', words: ['chat', 'messages', 'nachrichten', 'matrix', 'gruppe', 'group'] },
-  aiostreams: { kind: 'watch', title: 'Sources for Stremio', what: 'Gathers the streams of all your Stremio add-ons into one sorted list.', words: ['stremio', 'streams', 'addon', 'film', 'movie', 'serie'] },
+  aiostreams: { kind: 'admin', title: 'Sources for Stremio', what: 'Gathers the streams of all your Stremio add-ons into one sorted list.', words: ['stremio', 'streams', 'addon', 'film', 'movie', 'serie'] },
+  acheron: { kind: 'watch', title: 'Watch films and series', what: 'Films and series, the ones on the shelf and all the others, in the browser.', words: ['film', 'filme', 'movie', 'movies', 'serie', 'serien', 'series', 'tv', 'stream', 'streaming', 'netflix', 'schauen', 'watch', 'kino'] },
   jellyseerr: { kind: 'watch', title: 'Ask for a film or series', what: 'Search for a title and request it; it shows up in the library once it is there.', words: ['request', 'wunsch', 'film', 'movie', 'serie'] },
   overseerr: { kind: 'watch', title: 'Ask for a film or series', what: 'Search for a title and request it; it shows up in the library once it is there.', words: ['request', 'wunsch', 'film', 'movie', 'serie'] },
   netbird: { kind: 'more', title: 'Reach home from anywhere', what: 'Connects your laptop and phone to the home network over a private VPN.', words: ['vpn', 'remote', 'unterwegs', 'away', 'network', 'netzwerk', 'zugang', 'access'] },
   ntfy: { kind: 'more', title: 'Notifications on your phone', what: 'Servers, scripts and the house send their alerts here, and the ntfy app pushes them to you.', words: ['notify', 'notification', 'push', 'benachrichtigung', 'alert', 'phone', 'handy'] },
   autoland: { kind: 'more', title: 'This start page', what: 'Every app you may use in one place. Star the ones you use most.', words: ['start', 'portal', 'apps', 'launcher'] },
-  gitlab: { kind: 'admin', title: 'Code and pipelines', what: 'Repositories, merge requests, CI pipelines and the container registry.', words: ['git', 'code', 'repo', 'ci', 'pipeline', 'registry'] },
-  forgejo: { kind: 'admin', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
-  gitea: { kind: 'admin', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
+  gitlab: { kind: 'together', title: 'Code and pipelines', what: 'Repositories, merge requests, CI pipelines and the container registry.', words: ['git', 'code', 'repo', 'ci', 'pipeline', 'registry'] },
+  forgejo: { kind: 'together', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
+  gitea: { kind: 'together', title: 'Code repositories', what: 'Git repositories, issues and pull requests.', words: ['git', 'code', 'repo'] },
   grafana: { kind: 'admin', title: 'Dashboards and alerts', what: 'Graphs for every server and service, and the alerts when something breaks.', words: ['metrics', 'monitoring', 'dashboard', 'graph', 'alert', 'logs'] },
   prometheus: { kind: 'admin', title: 'Raw metrics', what: 'The numbers behind the dashboards, queried directly.', words: ['metrics', 'monitoring', 'query'] },
   uptimekuma: { kind: 'admin', title: 'Is everything up?', what: 'Checks every service around the clock and shows what went down and when.', words: ['uptime', 'status', 'monitoring', 'down'] },
@@ -66,26 +67,23 @@ const KNOWN: Record<string, Purpose> = {
   unifi: { kind: 'admin', title: 'Network devices', what: 'Switches, access points and who is connected.', words: ['wifi', 'wlan', 'network', 'switch'] }
 };
 
-const ADMIN_SLUGS = new Set(['proxmox', 'grafana', 'authentik', 'longhorn', 'cloudflare', 'forgejo', 'gitea', 'github', 'gitlab', 'opnsense', 'pfsense', 'portainer', 'traefik', 'prometheus', 'uptimekuma', 'pihole', 'adguard', 'kubernetes', 'argocd', 'truenas', 'unraid']);
+const ADMIN_SLUGS = new Set(['proxmox', 'grafana', 'authentik', 'longhorn', 'cloudflare', 'github', 'opnsense', 'pfsense', 'portainer', 'traefik', 'prometheus', 'uptimekuma', 'pihole', 'adguard', 'kubernetes', 'argocd', 'truenas', 'unraid']);
 const ADMIN_TAGS = new Set(['k8s', 'vm', 'network', 'dns', 'sso', 'metrics', 'storage', 'git', 'code', 'monitoring', 'infra']);
 
-export const KINDS: { kind: PurposeKind; title: string }[] = [
-  { kind: 'keep', title: 'Keep your things' },
-  { kind: 'watch', title: 'Watch and listen' },
-  { kind: 'home', title: 'At home' },
-  { kind: 'together', title: 'Play and work' },
-  { kind: 'more', title: 'More' }
-];
+/** Groups in Authentik that say who an app is for. */
+const ADMIN_GROUP = /^(admin|infra|ops|monitoring)/i;
+const EVERYONE_GROUP = /^(apps?|every(one|day)|family)\b/i;
 
 const key = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** What an app is for. `brandSlug` is the slug of its matched logo, if any. */
 export function purposeOf(a: PortalApp, brandSlug?: string | null): Purpose {
   const hit = KNOWN[key(brandSlug)] ?? KNOWN[key(a.name)] ?? KNOWN[key(a.slug)];
-  if (hit) return hit;
-  const admin = ADMIN_SLUGS.has(key(brandSlug)) || ADMIN_SLUGS.has(key(a.name)) || a.tags.some((t) => ADMIN_TAGS.has(t.toLowerCase())) || /^(infra|admin|ops)/i.test(a.group);
+  // The group in Authentik decides; without one that says it, admin tools are recognised by what they are.
+  const isAdmin = ADMIN_GROUP.test(a.group) || (!EVERYONE_GROUP.test(a.group) && (hit ? hit.kind === 'admin' : ADMIN_SLUGS.has(key(brandSlug)) || ADMIN_SLUGS.has(key(a.name)) || a.tags.some((t) => ADMIN_TAGS.has(t.toLowerCase()))));
+  if (hit) return { ...hit, kind: isAdmin ? 'admin' : hit.kind === 'admin' ? 'more' : hit.kind };
   // Unknown app: its name, and the description from Authentik as the sentence under it.
-  return { kind: admin ? 'admin' : 'more', title: a.name, what: a.description ?? '', words: [] };
+  return { kind: isAdmin ? 'admin' : 'more', title: a.name, what: a.description ?? '', words: [] };
 }
 
 /** How well a purpose and app answer a search; -1 when not at all. Lower is better. */

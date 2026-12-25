@@ -9,10 +9,13 @@ const config = {
     adapter: adapter({ fallback: 'index.html' }),
     // Hashes SvelteKit's inline bootstrap into a <meta> CSP; nginx adds frame-ancestors etc.
     csp: kronosCsp({
-      // App logos: the dashboard-icons set on jsDelivr, and each app's own favicon on any host.
+      // App logos (the dashboard-icons set on jsDelivr, each app's own favicon), pictures by address
+      // and those of news feeds.
       'img-src': ['https:'],
-      // widgets.keto.mode = browser_direct fetches from a public or LAN Keto.
-      'connect-src': ['https:', 'http:']
+      // Widgets read Halcyon, Homemanager, Acheron and Keto with the person's own session there.
+      'connect-src': ['https:', 'http:'],
+      // The widget "Web page".
+      'frame-src': ['https:', 'http:']
     })
   }
 };

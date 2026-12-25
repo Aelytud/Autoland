@@ -42,7 +42,7 @@ jobs:
       - run: cargo deny check
 
   web:
-    name: Web (check, lint, build)
+    name: Web (check, lint, test, build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -57,6 +57,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run lint:kronos
+      - run: npm test
       - run: npm run build
 
   helm:

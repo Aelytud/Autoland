@@ -808,3 +808,228 @@ async fn group_targeted_guides_filter_by_user_groups_and_require_admin_to_edit()
     assert_eq!(other_guides.len(), 1);
     assert_eq!(other_guides[0]["destinationName"], "Seafile");
 }
+
+fn send_as(method: Method, uri: &str, who: &str, body: impl Into<Body>) -> Request<Body> {
+    let mut req = send_trusted_req(uri, who, "grp-autoland-access");
+    *req.method_mut() = method;
+    *req.body_mut() = body.into();
+    req.headers_mut()
+        .insert(CONTENT_TYPE, "application/json".parse().unwrap());
+    req
+}
+
+fn forward_auth_config() -> Config {
+    let mut cfg = Config::default();
+    cfg.auth.forward_auth.enabled = true;
+    cfg.auth.forward_auth.trusted_proxies = vec!["10.42.0.0/16".parse().unwrap()];
+    cfg.auth
+        .roles
+        .insert("admin".to_string(), vec!["admins".to_string()]);
+    cfg.health.enabled = false;
+    cfg
+}
+
+/// The app, with a group that may see apps.
+async fn app_with_users(cfg: Config) -> Router {
+    let app = build_app(AppState::for_tests(cfg).unwrap()).await;
+    let mut req = send_trusted_req("/api/v1/rbac/groups/grp-autoland-access", "root", "admins");
+    *req.method_mut() = Method::PUT;
+    *req.body_mut() = json!({ "description": "Users", "permissions": ["apps.read"] })
+        .to_string()
+        .into();
+    req.headers_mut()
+        .insert(CONTENT_TYPE, "application/json".parse().unwrap());
+    assert_eq!(call(&app, req).await.0, StatusCode::OK);
+    app
+}
+
+async fn call(app: &Router, req: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let (parts, body) = res.into_parts();
+    let bytes = http_body_util::BodyExt::collect(body)
+        .await
+        .unwrap()
+        .to_bytes();
+    (parts.status, parts.headers, bytes.to_vec())
+}
+
+#[tokio::test]
+async fn each_person_keeps_a_start_page_of_their_own() {
+    let dir = std::env::temp_dir().join(format!("autoland-homes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut on_disk = forward_auth_config();
+    on_disk.rbac_store_path = Some(dir.join("rbac-groups.json"));
+
+    for cfg in [on_disk.clone(), forward_auth_config()] {
+        let app = app_with_users(cfg).await;
+        let home = "/api/v1/home";
+        let (status, _, body) = call(&app, send_as(Method::GET, home, "alice", "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["home"],
+            Value::Null
+        );
+
+        let page = json!({ "version": 2, "widgets": [{ "id": "a", "kind": "clock" }] });
+        let (status, ..) = call(&app, send_as(Method::PUT, home, "alice", page.to_string())).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, _, body) = call(&app, send_as(Method::GET, home, "alice", "")).await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["home"],
+            page
+        );
+        let (_, _, body) = call(&app, send_as(Method::GET, home, "bob", "")).await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["home"],
+            Value::Null
+        );
+
+        let deep = (0..20).fold(json!(1), |v, _| json!([v]));
+        let many: Vec<Value> = (0..101)
+            .map(|i| json!({ "id": i.to_string(), "kind": "note" }))
+            .collect();
+        for wrong in [
+            json!([]),
+            json!("text"),
+            json!({ "widgets": {} }),
+            json!({ "widgets": [{ "id": 1, "kind": "note" }] }),
+            json!({ "widgets": many }),
+            json!({ "x": deep }),
+            json!({ "x": "a".repeat(600 * 1024) }),
+        ] {
+            let (status, ..) =
+                call(&app, send_as(Method::PUT, home, "alice", wrong.to_string())).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        let (_, _, body) = call(&app, send_as(Method::GET, home, "alice", "")).await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["home"],
+            page
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn pictures_belong_to_one_person_and_are_really_pictures() {
+    let app = app_with_users(forward_auth_config()).await;
+    let pictures = "/api/v1/home/pictures";
+    let png = [&b"\x89PNG\r\n\x1a\n"[..], &[0; 32]].concat();
+
+    let (status, _, body) = call(&app, send_as(Method::POST, pictures, "alice", png.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let answer: Value = serde_json::from_slice(&body).unwrap();
+    let url = format!("{pictures}/{}", answer["id"].as_str().unwrap());
+
+    let (status, headers, body) = call(&app, send_as(Method::GET, &url, "alice", "")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[CONTENT_TYPE], "image/png");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(body, png);
+
+    let (status, ..) = call(&app, send_as(Method::GET, &url, "bob", "")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for id in ["..%2F616c696365.json", "x", "616c696365.json"] {
+        let uri = format!("{pictures}/{id}");
+        let (status, ..) = call(&app, send_as(Method::GET, &uri, "alice", "")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{id}");
+    }
+    for wrong in [
+        b"<svg onload=alert(1)>".to_vec(),
+        Vec::new(),
+        [png, vec![0; 1_900_000]].concat(),
+    ] {
+        let (status, ..) = call(&app, send_as(Method::POST, pictures, "alice", wrong)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn weather_and_cluster_come_through_the_server() {
+    let upstream = AxumRouter::new()
+        .route(
+            "/v1/search",
+            get(|| async {
+                Json(json!({ "results": [{ "name": "Bern", "admin1": "Bern", "country": "Switzerland", "latitude": 46.9, "longitude": 7.4, "population": 1 }] }))
+            }),
+        )
+        .route(
+            "/v1/forecast",
+            get(|| async { Json(json!({ "current": { "temperature_2m": 3.5 }, "hourly": {}, "daily": {}, "elevation": 9 })) }),
+        )
+        .route(
+            "/api/v1/query",
+            get(|Query(q): Query<BTreeMap<String, String>>| async move {
+                let query = &q["query"];
+                if query.contains("kube_node_status") {
+                    Ok(Json(json!({ "data": { "result": [
+                        { "metric": { "node": "n1" }, "value": [0, "1"] },
+                        { "metric": { "node": "n2" }, "value": [0, "0"] }
+                    ] } })))
+                } else if query.contains("node_cpu") {
+                    Ok(Json(json!({ "data": { "result": [{ "metric": { "nodename": "n1" }, "value": [0, "12.5"] }] } })))
+                } else {
+                    Err(StatusCode::UNPROCESSABLE_ENTITY)
+                }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+    let mut cfg = forward_auth_config();
+    cfg.widgets.weather.forecast_url = format!("{base}/v1/forecast");
+    cfg.widgets.weather.places_url = format!("{base}/v1/search");
+    cfg.widgets.cluster.metrics_url = Some(base);
+    let app = app_with_users(cfg.clone()).await;
+    let get = |uri: &str, groups: &str| {
+        let req = send_trusted_req(uri, "alice", groups);
+        let app = app.clone();
+        async move {
+            let (status, _, body) = call(&app, req).await;
+            (
+                status,
+                serde_json::from_slice::<Value>(&body).unwrap_or_default(),
+            )
+        }
+    };
+    let user = "grp-autoland-access";
+
+    let (_, places) = get("/api/v1/widgets/places?q=Bern", user).await;
+    assert_eq!(
+        places,
+        json!([{ "name": "Bern", "region": "Bern", "country": "Switzerland", "lat": 46.9, "lon": 7.4 }])
+    );
+    let (_, weather) = get("/api/v1/widgets/weather?lat=46.9&lon=7.4", user).await;
+    assert_eq!(weather["current"]["temperature_2m"], 3.5);
+    assert!(weather.get("elevation").is_none());
+    let (status, _) = get("/api/v1/widgets/weather?lat=100&lon=7.4", user).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = get("/api/v1/widgets/cluster", user).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, cluster) = get("/api/v1/widgets/cluster", "admins").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cluster["nodes"][0]["cpuPct"], 12.5);
+    assert_eq!(cluster["nodes"][0]["memoryPct"], Value::Null);
+    assert_eq!(cluster["nodes"][1]["ready"], false);
+
+    let (_, settings) = get("/api/v1/settings", user).await;
+    assert_eq!(settings["widgets"]["available"], json!(["weather", "feed"]));
+    let (_, settings) = get("/api/v1/settings", "admins").await;
+    assert_eq!(
+        settings["widgets"]["available"],
+        json!(["weather", "feed", "cluster"])
+    );
+
+    cfg.widgets.weather.enabled = false;
+    cfg.widgets.cluster.metrics_url = None;
+    let app = app_with_users(cfg).await;
+    for uri in [
+        "/api/v1/widgets/weather?lat=1&lon=1",
+        "/api/v1/widgets/cluster",
+    ] {
+        let (status, ..) = call(&app, send_trusted_req(uri, "alice", "admins")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}

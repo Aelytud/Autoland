@@ -58,7 +58,7 @@ server:
   extraVolumes: []
   extraVolumeMounts: []
 
-# Native ReadWriteOnce persistence for persisted RBAC mappings (when config.rbac_store_path is set).
+# Native ReadWriteOnce persistence for RBAC mappings and personal start pages (when config.rbac_store_path is set).
 persistence:
   enabled: false
   existingClaim: ""
@@ -102,7 +102,8 @@ networkPolicy:
   ingressPodSelector: {}
   # Namespace running Prometheus (admin port 9090).
   monitoringNamespaceSelector: {}
-  # App specific egress (Authentik API, health probes, Keto widget).
+  # App specific egress (Authentik API, health probes, Keto, widgets).
+  # Add the port of config.widgets.cluster.metrics_url when it is not listed, e.g. 8428 for VictoriaMetrics.
   extraEgress:
     - ports:
         - { protocol: TCP, port: 80 }

@@ -1,5 +1,8 @@
 import { api } from "./client.js";
+import type { Place } from "../types/portal.js";
 import type {
+  Cluster,
+  Feed,
   GuideEntry,
   GuidesResponse,
   KetoWidgetResponse,
@@ -7,6 +10,7 @@ import type {
   SettingsResponse,
   TargetHealth,
   UpsertGuideRequest,
+  Weather,
 } from "../types/portal.js";
 
 const INITIAL_RETRY_MS = 3000;
@@ -64,6 +68,28 @@ export const portalApi = {
       query: { refresh: refresh || undefined },
     }),
   getKetoWidget: () => api.get<KetoWidgetResponse>("/widgets/keto"),
+  getHome: () => api.get<{ home: unknown }>("/home"),
+  saveHome: (home: unknown) => api.put<void>("/home", home),
+  /** Keeps a picture of the person's own; answers with its id. */
+  async addPicture(picture: Blob): Promise<string> {
+    const res = await fetch(api.url("/home/pictures"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": picture.type },
+      body: picture,
+    });
+    if (!res.ok) {
+      const problem = (await res.json().catch(() => null)) as { detail?: string } | null;
+      throw new Error(problem?.detail ?? "The picture could not be saved");
+    }
+    return ((await res.json()) as { id: string }).id;
+  },
+  getPlaces: (q: string) => api.get<Place[]>("/widgets/places", { query: { q } }),
+  getWeather: (lat: number, lon: number) =>
+    api.get<Weather>("/widgets/weather", { query: { lat, lon } }),
+  getFeed: (url: string) =>
+    api.get<Feed>("/widgets/feed", { query: { url } }),
+  getCluster: () => api.get<Cluster>("/widgets/cluster"),
   getGuides: (all = false) =>
     api.get<GuidesResponse>("/guides", { query: { all: all || undefined } }),
   createGuide: (body: UpsertGuideRequest) =>

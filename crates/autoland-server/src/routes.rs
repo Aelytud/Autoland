@@ -10,8 +10,11 @@ use autoland_authentik::{
 use autoland_core::{ClockFormat, DensityMode, KetoWidgetMode, PERM_APPS_READ, PERM_APPS_REFRESH};
 use autoland_health::{ProbeTarget, TargetHealth};
 use axum::Extension;
+use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
+};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -27,6 +30,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 use crate::guides::{GuideEntryDto, GuideStore, GuidesResponse, UpsertGuideRequest};
+use crate::home::{HomeResponse, PictureResponse};
 use crate::keto::KetoWidgetResponse;
 use crate::state::AppState;
 
@@ -76,6 +80,8 @@ pub struct WidgetMetadataDto {
     pub clock_format: ClockFormat,
     pub show_stats_summary: bool,
     pub keto: KetoWidgetMetaDto,
+    /// Widgets that need the server and are set up for this person.
+    pub available: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +141,17 @@ pub async fn get_settings(
                 mode: cfg.widgets.keto.mode,
                 public_url: cfg.widgets.keto.public_url.clone(),
             },
+            available: [
+                ("weather", cfg.widgets.weather.enabled),
+                ("feed", cfg.widgets.feeds.enabled),
+                (
+                    "cluster",
+                    principal.is_admin() && cfg.widgets.cluster.metrics_url.is_some(),
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(name, is_available)| is_available.then_some(name))
+            .collect(),
         },
         rbac_persistent: cfg.rbac_store_path.is_some(),
     })
@@ -170,7 +187,18 @@ pub async fn get_portal(
         BTreeMap::new()
     };
 
-    let guides = state.guides.visible_for(&principal, true).await;
+    let mut guides = state.guides.visible_for(&principal, true).await;
+    // A pointer to an app that this person may not open leads nowhere.
+    if !GuideStore::can_manage(&principal) {
+        guides.retain(|g| {
+            g.app_slug.as_ref().is_none_or(|slug| {
+                merged
+                    .apps
+                    .iter()
+                    .any(|a| a.slug.eq_ignore_ascii_case(slug))
+            })
+        });
+    }
 
     Ok(Json(PortalResponse {
         apps: merged.apps,
@@ -385,6 +413,147 @@ pub async fn get_keto_widget(
     let request_id = headers.get("x-request-id").and_then(|v| v.to_str().ok());
     let resp = state.keto.fetch_widget(&principal, &cfg, request_id).await;
     Ok(Json(resp))
+}
+
+/// `GET /api/v1/home` – How the signed-in person set up their start page.
+pub async fn get_home(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> ApiResult<Json<HomeResponse>> {
+    principal.require_permission(PERM_APPS_READ)?;
+    Ok(Json(state.homes.load(&principal).await?))
+}
+
+/// `PUT /api/v1/home` – Replaces it.
+pub async fn put_home(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(home): Json<serde_json::Value>,
+) -> ApiResult<StatusCode> {
+    principal.require_permission(PERM_APPS_READ)?;
+    state.homes.save(&principal, &home).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Pictures one person may upload per minute.
+const PICTURES_PER_MIN: u32 = 20;
+
+/// `POST /api/v1/home/pictures` – Keeps a picture of the person's own, sent as the body.
+pub async fn add_picture(
+    State(state): State<AppState>,
+    principal: Principal,
+    bytes: Bytes,
+) -> ApiResult<Json<PictureResponse>> {
+    principal.require_permission(PERM_APPS_READ)?;
+    state
+        .rate_limiter
+        .check_and_record(&format!("pictures:{}", principal.subject), PICTURES_PER_MIN)
+        .map_err(ApiError::too_many_requests)?;
+    Ok(Json(
+        state.homes.add_picture(&principal, bytes.into()).await?,
+    ))
+}
+
+/// `GET /api/v1/home/pictures/{id}` – One of the person's own pictures.
+pub async fn get_picture(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    principal.require_permission(PERM_APPS_READ)?;
+    let picture = state.homes.picture(&principal, &id).await?;
+    Ok((
+        [
+            (CONTENT_TYPE, picture.content_type),
+            (CACHE_CONTROL, "private, max-age=31536000, immutable"),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        picture.bytes,
+    )
+        .into_response())
+}
+
+/// Requests of one person per minute that make the server ask someone else.
+const WIDGET_REQUESTS_PER_MIN: u32 = 120;
+
+fn may_ask(state: &AppState, principal: &Principal, enabled: bool) -> ApiResult<()> {
+    principal.require_permission(PERM_APPS_READ)?;
+    if !enabled {
+        return Err(ApiError::not_found("this widget is switched off"));
+    }
+    state
+        .rate_limiter
+        .check_and_record(
+            &format!("widgets:{}", principal.subject),
+            WIDGET_REQUESTS_PER_MIN,
+        )
+        .map_err(ApiError::too_many_requests)
+}
+
+#[derive(Deserialize)]
+pub struct PlacesQuery {
+    pub q: String,
+}
+
+/// `GET /api/v1/widgets/places?q=` – Towns for the weather widget.
+pub async fn get_places(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<PlacesQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let cfg = state.config.get();
+    may_ask(&state, &principal, cfg.widgets.weather.enabled)?;
+    Ok(Json(state.widgets.places(&cfg, &query.q).await?))
+}
+
+#[derive(Deserialize)]
+pub struct WeatherQuery {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// `GET /api/v1/widgets/weather?lat=&lon=` – Now, the next hours and the next days.
+pub async fn get_weather(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<WeatherQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let cfg = state.config.get();
+    may_ask(&state, &principal, cfg.widgets.weather.enabled)?;
+    Ok(Json(
+        state.widgets.weather(&cfg, query.lat, query.lon).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct FeedQuery {
+    pub url: String,
+}
+
+/// `GET /api/v1/widgets/feed?url=` – Headlines of a feed on the internet.
+pub async fn get_feed(
+    State(state): State<AppState>,
+    principal: Principal,
+    Query(query): Query<FeedQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let cfg = state.config.get();
+    may_ask(&state, &principal, cfg.widgets.feeds.enabled)?;
+    Ok(Json(state.widgets.feed(&query.url).await?))
+}
+
+/// `GET /api/v1/widgets/cluster` – Load of the nodes, space and alerts. Admins only.
+pub async fn get_cluster(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> ApiResult<Json<serde_json::Value>> {
+    if !principal.is_admin() {
+        return Err(ApiError::forbidden(
+            "The state of the cluster is for admins",
+        ));
+    }
+    let cfg = state.config.get();
+    may_ask(&state, &principal, true)?;
+    Ok(Json(state.widgets.cluster(&cfg).await?))
 }
 
 #[derive(Deserialize)]

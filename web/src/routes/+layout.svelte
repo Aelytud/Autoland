@@ -12,6 +12,8 @@
     initKronosTheme,
     type MenuItem
   } from '@aelytud/kronos-ui';
+  import Background, { hasBackground } from '$lib/components/Background.svelte';
+  import { flushHome, home } from '$lib/state/home.svelte.js';
   import { session } from '$lib/state/session.svelte.js';
   import { bootstrapPortal, closeSse, getSettings } from '$lib/state/portal.svelte.js';
 
@@ -66,6 +68,7 @@
   onNavigate(pageTransition);
 </script>
 
+<svelte:window onpagehide={flushHome} />
 <svelte:head>
   <title>{domain ? `Autoland · ${domain}` : 'Autoland'}</title>
 </svelte:head>
@@ -73,8 +76,10 @@
 {#if onLogin}
   {@render children()}
 {:else}
-  <LauncherFrame name="Autoland" sub={domain} principal={session.user} accountItems={accountMenu} groundHeight="56%">
-    {#snippet ground()}<AsciiLayer variant={horizon} cell={11} strength={0.4} />{/snippet}
+  {#snippet ground()}<AsciiLayer variant={horizon} cell={11} strength={0.28} />{/snippet}
+  {#snippet backdrop()}<Background background={home.background} isPage />{/snippet}
+  {@const isPageWide = home.background.scope === 'page' && hasBackground(home.background)}
+  <LauncherFrame name="Autoland" sub={domain} principal={session.user} accountItems={accountMenu} groundHeight="56%" ground={home.hasGround && !isPageWide ? ground : undefined} backdrop={isPageWide ? backdrop : undefined}>
     {@render children()}
   </LauncherFrame>
   <ToastViewport />

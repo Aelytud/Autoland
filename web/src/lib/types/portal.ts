@@ -22,6 +22,8 @@ export interface WidgetMetadataDto {
   clockFormat: ClockFormat;
   showStatsSummary: boolean;
   keto: KetoWidgetMetaDto;
+  /** Widgets that need the server and are set up for this person. */
+  available?: string[];
 }
 
 /** `GET /api/v1/settings` – the user comes from `session.user`. */
@@ -119,4 +121,56 @@ export interface KetoWidgetResponse {
   available: boolean;
   publicUrl: string | null;
   workspaces: KetoWorkspaceSummary[];
+}
+
+export interface Weather {
+  current: {
+    time: string;
+    temperature_2m: number;
+    apparent_temperature: number;
+    weather_code: number;
+    wind_speed_10m: number;
+    relative_humidity_2m: number;
+    is_day: number;
+  };
+  hourly: { time: string[]; temperature_2m: number[]; precipitation_probability: (number | null)[]; weather_code: number[] };
+  daily: {
+    time: string[];
+    weather_code: number[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    precipitation_probability_max: (number | null)[];
+    sunrise: string[];
+    sunset: string[];
+  };
+}
+
+export interface Feed {
+  title: string;
+  items: FeedItem[];
+}
+
+export interface FeedItem {
+  title: string;
+  url: string;
+  date: string | null;
+  /** The first lines, without markup. */
+  text: string | null;
+  image: string | null;
+}
+
+/** A town, as the weather service knows it. */
+export interface Place {
+  name: string;
+  region?: string | null;
+  country?: string | null;
+  lat: number;
+  lon: number;
+}
+
+export interface Cluster {
+  nodes: { name: string; ready: boolean; cpuPct: number | null; memoryPct: number | null; temperature: number | null }[];
+  storageUsedBytes: number | null;
+  storageTotalBytes: number | null;
+  alerts: { name: string; severity: string; count: number }[];
 }

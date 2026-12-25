@@ -20,6 +20,7 @@ kronos-rbac.workspace = true
 autoland-authentik.workspace = true
 autoland-core.workspace = true
 autoland-health.workspace = true
+feed-rs.workspace = true
 futures.workspace = true
 metrics.workspace = true
 reqwest.workspace = true
