@@ -24,7 +24,7 @@ export const horizon = register({
   }
 });
 
-const ART_NAMES: Record<string, string> = { grain: 'Fine grain', weather: 'Weather chart', hexdump: 'Hex dump', contours: 'Contours', wind: 'Wind', hill: 'Hill', sand: 'Sand' };
+const ART_NAMES: Record<string, string> = { grain: 'Fine grain', hexdump: 'Hex dump', contours: 'Contours', wind: 'Wind' };
 export const ARTS: { id: AsciiStyleId; label: string }[] = ASCII_STYLES.map((s) => ({ id: s.id, label: ART_NAMES[s.id] ?? s.name }));
 
 const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 86_400_000);

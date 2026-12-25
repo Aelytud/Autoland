@@ -163,7 +163,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "autoland-authentik"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "autoland-core",
  "autoland-health",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-cli"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "anyhow",
  "autoland-core",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-core"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "ipnet",
  "kronos-auth",
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-health"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "autoland-core",
  "axum",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "autoland-server"
-version = "0.9.13"
+version = "0.9.14"
 dependencies = [
  "anyhow",
  "autoland-authentik",

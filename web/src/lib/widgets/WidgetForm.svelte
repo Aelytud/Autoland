@@ -227,7 +227,7 @@
   <Slider label="Length" min={1} max={120} unit=" min" value={num(config, 'minutes', 25)} onchange={(v) => set({ minutes: v, endsAt: 0, left: 0 })} />
   <Switch label="Play a sound at the end" checked={flag(config, 'sound', true)} onchange={(v) => set({ sound: v })} />
 {:else if kind === 'drawing'}
-  <Select label="Drawing" options={ARTS.map((a) => ({ value: a.id, label: a.label }))} value={ARTS.some((a) => a.id === config.art) ? str(config, 'art') : 'ridges'} onchange={(v) => set({ art: v })} />
+  <Select label="Drawing" options={ARTS.map((a) => ({ value: a.id, label: a.label }))} value={ARTS.some((a) => a.id === config.art) ? str(config, 'art') : 'contours'} onchange={(v) => set({ art: v })} />
   <Slider label="Strength" min={5} max={100} step={5} unit="%" value={num(config, 'strength', 60)} onchange={(v) => set({ strength: v })} />
   <Slider label="Size of the characters" min={8} max={28} unit="px" value={num(config, 'cell', 12)} onchange={(v) => set({ cell: v })} />
   <Slider label="Movement" min={0} max={200} step={10} format={(v) => (v === 0 ? 'Still' : `${v} %`)} value={num(config, 'speed', 100)} onchange={(v) => set({ speed: v })} />

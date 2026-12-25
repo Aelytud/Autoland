@@ -24,7 +24,7 @@
       flag(config, 'clock') ? new Intl.DateTimeFormat(undefined, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12 }).format(time.now) : ''
     ].filter(Boolean).join(', ')
   );
-  const art = $derived((ARTS.find((a) => a.id === config.art)?.id ?? 'ridges') as AsciiStyleId);
+  const art = $derived((ARTS.find((a) => a.id === config.art)?.id ?? 'contours') as AsciiStyleId);
   const cell = $derived(Math.min(28, Math.max(8, num(config, 'cell', 12))));
   const ink = $derived(/^#[0-9a-f]{6}$/i.test(str(config, 'ink')) ? str(config, 'ink') : undefined);
 </script>
