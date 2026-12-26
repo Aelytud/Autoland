@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use autoland_core::Config;
+use autoland_core::{APPLICATIONS_SCOPE, Config};
 use dashmap::DashMap;
 use futures::stream::{self, StreamExt};
 use kronos_auth::{AuthMethod, Principal};
@@ -14,7 +14,9 @@ use thiserror::Error;
 use tracing::warn;
 use url::Url;
 
-use crate::types::{AuthentikApplication, AuthentikUser, CheckAccessResponse, PaginatedResponse};
+use crate::types::{
+    ApplicationClaims, AuthentikApplication, AuthentikUser, CheckAccessResponse, PaginatedResponse,
+};
 
 const MAX_PAGES: u64 = 25;
 const USER_PK_CACHE_TTL_SECS: u64 = 300;
@@ -45,7 +47,7 @@ struct CachedEntry<T> {
     expires_at: Instant,
 }
 
-/// Asynchronous Authentik v3 client supporting user-scoped OIDC (`goauthentik.io/api`),
+/// Asynchronous Authentik v3 client supporting user-scoped OIDC (`applications` or `goauthentik.io/api`),
 /// service-token `trusted-proxy` (`check_access`), and offline `dev` fixtures.
 #[derive(Clone)]
 pub struct AuthentikClient {
@@ -123,9 +125,12 @@ impl AuthentikClient {
             return Ok(entry.value.clone());
         }
 
-        let apps = self
-            .fetch_paginated_apps(&base, access_token, false)
-            .await?;
+        let apps = if cfg.has_oidc_scope(APPLICATIONS_SCOPE) {
+            self.fetch_claimed_apps(&base, access_token).await?
+        } else {
+            self.fetch_paginated_apps(&base, access_token, false)
+                .await?
+        };
         let filtered: Vec<AuthentikApplication> = apps
             .into_iter()
             .filter(|app| has_valid_launch_url(app.launch_url.as_deref()))
@@ -297,6 +302,46 @@ impl AuthentikClient {
             MAX_USER_PK_CACHE_ENTRIES,
         );
         Ok(user.pk)
+    }
+
+    /// Reads the `applications` claim of userinfo. The token needs no access to the Authentik API.
+    async fn fetch_claimed_apps(
+        &self,
+        base: &Url,
+        access_token: &str,
+    ) -> Result<Vec<AuthentikApplication>, AuthentikError> {
+        let url = base
+            .join("application/o/userinfo/")
+            .map_err(|e| AuthentikError::Configuration(e.to_string()))?;
+        let started = Instant::now();
+        let resp = self.http.get(url).bearer_auth(access_token).send().await?;
+        let status = resp.status();
+        counter!("autoland_authentik_requests_total", "endpoint" => "userinfo", "status" => status.as_u16().to_string()).increment(1);
+        histogram!("autoland_authentik_request_duration_seconds", "endpoint" => "userinfo")
+            .record(started.elapsed().as_secs_f64());
+        if !status.is_success() {
+            let raw_body = resp.text().await.unwrap_or_default();
+            warn!(status = status.as_u16(), body = %raw_body, "Authentik userinfo request failed");
+            return Err(match status.as_u16() {
+                401 => AuthentikError::MissingCredentials(
+                    "Authentik credentials expired or invalid".to_string(),
+                ),
+                403 => AuthentikError::Forbidden(
+                    "Authentik denied access to the application catalog".to_string(),
+                ),
+                code => AuthentikError::ApiStatus {
+                    status: code,
+                    body: truncate_error_body(&raw_body),
+                },
+            });
+        }
+        let claims: ApplicationClaims = resp.json().await?;
+        // Without the claim the login is older than the scope: a new one brings it.
+        claims.applications.ok_or_else(|| {
+            AuthentikError::MissingCredentials(
+                "the login does not carry the application list; sign in again".to_string(),
+            )
+        })
     }
 
     async fn fetch_paginated_apps(

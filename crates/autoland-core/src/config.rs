@@ -421,6 +421,17 @@ impl Default for KetoWidgetConfig {
     }
 }
 
+/// Scope whose mapping in Authentik puts the applications of the user into userinfo.
+pub const APPLICATIONS_SCOPE: &str = "applications";
+
+impl Config {
+    /// Whether the OIDC login asks for `scope`.
+    #[must_use]
+    pub fn has_oidc_scope(&self, scope: &str) -> bool {
+        self.auth.oidc.scopes.iter().any(|s| s.trim() == scope)
+    }
+}
+
 impl kronos_config::AppConfig for Config {
     const APP: &'static str = "autoland";
 
@@ -435,13 +446,10 @@ impl kronos_config::AppConfig for Config {
                     "must be true: Autoland lists applications with the user's Authentik token",
                 );
                 v.check(
-                    self.auth
-                        .oidc
-                        .scopes
-                        .iter()
-                        .any(|s| s.trim() == "goauthentik.io/api"),
+                    self.has_oidc_scope(APPLICATIONS_SCOPE)
+                        || self.has_oidc_scope("goauthentik.io/api"),
                     "oidc.scopes",
-                    "must include 'goauthentik.io/api' so Autoland can list Authentik applications",
+                    "must include 'applications' (own scope mapping) or 'goauthentik.io/api' so Autoland can list Authentik applications",
                 );
             }
         });

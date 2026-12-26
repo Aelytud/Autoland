@@ -5,7 +5,7 @@ plus bookmarks, live health status and a start page that everybody arranges to t
 
 ## Features
 
-- **Authentik as source of truth.** It needs no database. With OIDC (`goauthentik.io/api`) the
+- **Authentik as source of truth.** It needs no database. With OIDC (scope `applications`) the
   catalog is fetched with the user's own token. Behind the proxy outpost it uses a read-only
   service token plus `check_access`.
 - **Declarative overlays** in `autoland.yaml`: groups, ordering, badges, tags, hidden apps, and

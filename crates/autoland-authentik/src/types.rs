@@ -21,6 +21,13 @@ pub struct PaginationMeta {
     pub total_pages: Option<u64>,
 }
 
+/// The part of userinfo that the `applications` scope adds.
+#[derive(Debug, Deserialize)]
+pub struct ApplicationClaims {
+    #[serde(default)]
+    pub applications: Option<Vec<AuthentikApplication>>,
+}
+
 /// Application model returned by `/api/v3/core/applications/`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AuthentikApplication {

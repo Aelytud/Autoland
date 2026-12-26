@@ -31,7 +31,7 @@ config:
       enabled: true
       issuer_url: https://auth.example.com/application/o/autoland/
       client_id: autoland-portal
-      scopes: [openid, profile, email, groups, goauthentik.io/api, offline_access]
+      scopes: [openid, profile, email, groups, applications, offline_access]
       keep_tokens: true
   authentik:
     internal_url: http://authentik-server.authentik.svc.cluster.local:9000
@@ -54,9 +54,37 @@ Autoland adds the following:
 
 ### OIDC (recommended)
 
-- In the provider's scopes, add **`goauthentik.io/api`** and `offline_access` next to
-  `openid profile email groups`. Autoland calls `/api/v3/core/applications/` with the user's
-  token, so it only shows what Authentik allows that user. No service account is needed.
+- Create a scope mapping with the scope name **`applications`** and the expression below, and add
+  it with `offline_access` to the provider's scopes next to `openid profile email groups`.
+  Autoland reads the list from userinfo with the user's token, so it only shows what Authentik
+  allows that user. No service account is needed.
+
+  ```python
+  from authentik.core.models import Application
+  from authentik.core.api.applications import AppAccessWithoutBindings
+  from authentik.policies.engine import ListPolicyEngine
+  http = request.http_request
+  if not http or not http.path.endswith("/userinfo/"):
+      return {}
+  engine = ListPolicyEngine(Application.objects.filter(meta_hide=False), request.user, http)
+  engine.empty_result = AppAccessWithoutBindings.get()
+  engine.build()
+  return {"applications": [{
+      "pk": str(app.pk),
+      "name": app.name,
+      "slug": app.slug,
+      "group": app.group,
+      "launch_url": app.get_launch_url(request.user),
+      "open_in_new_tab": app.open_in_new_tab,
+      "meta_icon": app.get_meta_icon,
+      "meta_description": app.meta_description,
+      "meta_publisher": app.meta_publisher,
+  } for app in engine.result.order_by("name")]}
+  ```
+
+- Without the mapping, use the scope `goauthentik.io/api` instead: Autoland then calls
+  `/api/v3/core/applications/`. The tokens it holds can do everything their users can do in
+  Authentik, for an admin that is everything.
 - Redirect URI: `https://autoland.example.com/api/v1/auth/oidc/callback`.
 - Create the application with slug `autoland` and add it to `overrides.hidden_slugs`.
 

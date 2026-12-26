@@ -25,7 +25,7 @@ config:
       enabled: true
       issuer_url: "https://auth.example.com/application/o/autoland/"
       client_id: autoland-portal
-      scopes: [openid, profile, email, groups, goauthentik.io/api, offline_access]
+      scopes: [openid, profile, email, groups, applications, offline_access]
       keep_tokens: true
   authentik:
     internal_url: "http://authentik-server.authentik.svc.cluster.local:9000"

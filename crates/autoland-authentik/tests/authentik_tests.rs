@@ -544,3 +544,61 @@ async fn trusted_proxy_missing_user_is_forbidden_and_bad_service_token_is_api_st
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn applications_scope_reads_userinfo_and_never_the_api() {
+    let ak = Router::new().route(
+        "/application/o/userinfo/",
+        get(|headers: HeaderMap| async move {
+            let bearer = headers["authorization"].to_str().unwrap().to_string();
+            match bearer.as_str() {
+                "Bearer new-login" => Ok(Json(json!({
+                    "sub": "u-1",
+                    "applications": [
+                        { "pk": "1", "name": "Keto", "slug": "keto", "group": "Platform",
+                          "launch_url": "https://keto.example.com", "open_in_new_tab": false,
+                          "meta_icon": null, "meta_description": "", "meta_publisher": "" },
+                        { "pk": "2", "name": "Outside", "slug": "outside", "group": "",
+                          "launch_url": "blank://blank", "open_in_new_tab": false,
+                          "meta_icon": null, "meta_description": "", "meta_publisher": "" }
+                    ]
+                }))),
+                "Bearer old-login" => Ok(Json(json!({ "sub": "u-2" }))),
+                _ => Err(StatusCode::UNAUTHORIZED),
+            }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, ak).await;
+    });
+
+    let mut cfg = Config::default();
+    cfg.authentik.internal_url = format!("http://{addr}");
+    cfg.auth.oidc.scopes = vec!["openid".to_string(), "applications".to_string()];
+    let client = AuthentikClient::new(5000).unwrap();
+
+    let bob = principal("u-1", "bob", "users", AuthMethod::Oidc);
+    let apps = client
+        .fetch_user_applications(&bob, Some("new-login"), &cfg, false)
+        .await
+        .unwrap();
+    let slugs: Vec<&str> = apps.iter().map(|a| a.slug.as_str()).collect();
+    assert_eq!(slugs, vec!["keto"]);
+
+    // A login from before the scope, and a rejected token: both ask for a new login.
+    let eve = principal("u-2", "eve", "users", AuthMethod::Oidc);
+    for token in ["old-login", "expired"] {
+        let err = client
+            .fetch_user_applications(&eve, Some(token), &cfg, false)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, AuthentikError::MissingCredentials(_)),
+            "{token}"
+        );
+    }
+
+    handle.abort();
+}

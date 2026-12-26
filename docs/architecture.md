@@ -39,6 +39,7 @@ Every principal comes from `kronos-auth`. The catalog source depends on how the 
 
 | Sign-in | Source |
 | --- | --- |
+| OIDC (`keep_tokens: true`, scope `applications`) | Claim `applications` of userinfo, read with the **user's** access token. A scope mapping in Authentik builds it from the policies. |
 | OIDC (`keep_tokens: true`, scope `goauthentik.io/api`) | `GET /api/v3/core/applications/` with the **user's** access token. Authentik filters by policy and expands `%(username)s`. Paginated. |
 | Forward auth, local account, API token | **Service token**: resolve the user's pk by username (cached 5 min), list all apps with `superuser_full_list` (cached `catalog_cache_ttl_secs`), then `check_access?for_user=<pk>` per app (bounded concurrency, cached `user_access_cache_ttl_secs`). Placeholders are expanded locally. |
 | Dev | `authentik.dev_apps` fixtures, filtered by `allowed_groups` |

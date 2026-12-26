@@ -184,3 +184,13 @@ fn validates_oidc_api_scope_allowed_hosts_bookmark_ids_and_health_statuses() {
         "{errs:?}"
     );
 }
+
+#[test]
+fn oidc_needs_one_of_the_two_catalog_scopes() {
+    load_str::<Config>(&OIDC.replace("goauthentik.io/api", "applications")).unwrap();
+    let errs = errors(&OIDC.replace(", goauthentik.io/api", ""));
+    assert!(
+        errs.iter().any(|e| e.starts_with("auth.oidc.scopes")),
+        "{errs:?}"
+    );
+}

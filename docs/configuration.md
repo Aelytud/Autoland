@@ -35,9 +35,11 @@ autoland schema --output docs/autoland.schema.json          # regenerate the sch
 
 ## Autoland-specific rules
 
-- **OIDC needs `auth.oidc.keep_tokens: true`.** The scopes must include `goauthentik.io/api`
-  (plus `groups`, and `offline_access` for refresh). Autoland lists the applications with the
-  user's own Authentik token, so no service account is needed.
+- **OIDC needs `auth.oidc.keep_tokens: true`.** The scopes must include `applications` or
+  `goauthentik.io/api` (plus `groups`, and `offline_access` for refresh). Autoland lists the
+  applications with the user's own Authentik token, so no service account is needed. Prefer
+  `applications`, see [deployment.md](deployment.md): with `goauthentik.io/api` the tokens that
+  Autoland holds can do everything their users can do in Authentik.
 - **Forward auth and local accounts need `authentik.api_token`.** The token is used to resolve
   the user and call `check_access` per application.
 - **Dev users** (`auth.dev`) get `authentik.dev_apps` instead of Authentik data.
