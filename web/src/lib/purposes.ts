@@ -82,7 +82,9 @@ export function purposeOf(a: PortalApp, brandSlug?: string | null): Purpose {
   const hit = KNOWN[key(brandSlug)] ?? KNOWN[key(a.name)] ?? KNOWN[key(a.slug)];
   // The group in Authentik decides; without one that says it, admin tools are recognised by what they are.
   const isAdmin = ADMIN_GROUP.test(a.group) || (!EVERYONE_GROUP.test(a.group) && (hit ? hit.kind === 'admin' : ADMIN_SLUGS.has(key(brandSlug)) || ADMIN_SLUGS.has(key(a.name)) || a.tags.some((t) => ADMIN_TAGS.has(t.toLowerCase()))));
-  if (hit) return { ...hit, kind: isAdmin ? 'admin' : hit.kind === 'admin' ? 'more' : hit.kind };
+  // An admin tool that is there for everybody (the own account in Authentik): the text for admins would be wrong.
+  if (hit && hit.kind === 'admin' && !isAdmin) return { kind: 'more', title: a.name, what: a.description ?? hit.what, words: hit.words };
+  if (hit) return { ...hit, kind: isAdmin ? 'admin' : hit.kind };
   // Unknown app: its name, and the description from Authentik as the sentence under it.
   return { kind: isAdmin ? 'admin' : 'more', title: a.name, what: a.description ?? '', words: [] };
 }
