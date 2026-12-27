@@ -22,6 +22,7 @@ const KRONOS_LOGOS: Record<string, string> = {
   'halcyon-panel': '/logos/halcyon.svg',
   homemanager: '/logos/homemanager.svg',
   'home-manager': '/logos/homemanager.svg',
+  'cloud-gaming': '/logos/cloud-gaming.svg',
   acheron: '/logos/acheron.svg',
   autoland: '/logos/autoland.svg'
 };

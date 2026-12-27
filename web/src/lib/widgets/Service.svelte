@@ -5,7 +5,7 @@
   import { getSettings } from '$lib/state/portal.svelte.js';
   import { session } from '$lib/state/session.svelte.js';
   import type { KetoWorkspaceSummary, PortalApp } from '$lib/types/portal.js';
-  import { flag } from './catalog.js';
+  import { flag, str } from './catalog.js';
   import { NotAllowed, SignInNeeded, askApp, live } from './live.svelte.js';
   import Loading from './Loading.svelte';
   import State from './State.svelte';
@@ -30,6 +30,7 @@
   interface Energy { flow: Flow; totals: { homeKwh: number; solarKwh: number; gridImportKwh: number; gridExportKwh: number; selfSufficiencyPct: number }; buckets: { label: string; tip: string; homeKwh: number }[]; byDevice: { entityId: string; name: string; powerW: number }[] }
   interface Watch { titleId: string; kind: string; videoId: string; season: number | null; episode: number | null; name: string; episodeName: string | null; poster: string | null; background: string | null; positionSecs: number; durationSecs: number }
   interface Workspace { name: string; spec?: { templateRef?: string; desiredState?: string }; status?: { phase?: string; idleShutdownAt?: string | null }; template?: { displayName?: string }; streamUrl?: string }
+  interface Template { name: string; spec: { displayName: string; category: string; sortOrder: number } }
 
   // --- Loading ------------------------------------------------------------------------------
   const PATHS: Record<Kind, string> = { halcyon: '/api/v1/servers', homemanager: '/api/v1/energy?range=day', acheron: '/api/v1/home', keto: '/api/v1/workspaces' };
@@ -39,7 +40,14 @@
     return kind === 'keto' && Boolean(keto?.enabled && keto.mode === 'server_proxy');
   });
   const toSummary = (w: Workspace): KetoWorkspaceSummary => ({ name: w.name, templateRef: w.spec?.templateRef ?? '', displayName: w.template?.displayName || w.spec?.templateRef || w.name, icon: null, phase: w.status?.phase ?? 'Pending', desiredState: w.spec?.desiredState ?? 'Running', streamUrl: w.streamUrl ?? '', idleShutdownAt: w.status?.idleShutdownAt ?? null });
+  const isStart = $derived(kind === 'keto' && look === 'start');
+  let templates = $state.raw<Template[]>([]);
   async function load(): Promise<unknown> {
+    if (isStart) {
+      const [offered, mine] = await Promise.all([askApp<Template[]>(app.launchUrl, '/api/v1/templates'), askApp<Workspace[]>(app.launchUrl, PATHS.keto)]);
+      templates = offered.toSorted((a, b) => a.spec.sortOrder - b.spec.sortOrder);
+      return mine.map(toSummary);
+    }
     if (isProxied) {
       const answer = await portalApi.getKetoWidget();
       if (!answer.available) throw new Error('unavailable');
@@ -48,7 +56,7 @@
     const answer = await askApp<unknown>(app.launchUrl, PATHS[kind]);
     return kind === 'keto' ? (answer as Workspace[]).map(toSummary) : answer;
   }
-  const answer = live<unknown>(() => (sample ? null : `${kind} ${app.launchUrl} ${isProxied}`), load, 30_000);
+  const answer = live<unknown>(() => (sample ? null : `${kind} ${app.launchUrl} ${isProxied} ${isStart}`), load, 30_000);
 
   // --- Made up, for the list of widgets --------------------------------------------------------
   const port = (n: number): Port => ({ name: 'game', exposure: 'loadbalancer', externalIp: '192.0.2.10', externalPort: n, port: n });
@@ -69,6 +77,8 @@
     acheron: { rows: [{ id: 'continue', progress: [film(0, 'Night sky', 62), film(1, 'Into the woods', 24, 4), film(2, 'The sea', 80), film(3, 'High up', 12, 1)] }] },
     keto: [space('Desktop', 'ubuntu'), space('Browser', 'firefox')]
   };
+
+  const SAMPLE_TEMPLATES: Template[] = [['ubuntu', 'Desktop', 'Desktop'], ['firefox', 'Browser', 'Browser'], ['game', 'A game', 'Gaming']].map(([name, displayName, category], sortOrder) => ({ name: name!, spec: { displayName: displayName!, category: category!, sortOrder } }));
 
   const data = $derived(sample ? SAMPLES[kind] : answer.data);
 
@@ -139,6 +149,13 @@
   const spaces = $derived(kind === 'keto' && Array.isArray(data) ? (data as KetoWorkspaceSummary[]) : []);
   const open = $derived(spaces.filter((w) => w.desiredState !== 'Stopped'));
   const shownSpaces = $derived(flag(config, 'stopped') ? [...open, ...spaces.filter((w) => w.desiredState === 'Stopped')] : open);
+  const offered = $derived.by(() => {
+    const all = sample ? SAMPLE_TEMPLATES : templates;
+    const offer = str(config, 'offer', 'all');
+    return all
+      .filter((t) => offer === 'all' || (t.spec.category.toLowerCase() === 'gaming') === (offer === 'games'))
+      .map((t) => ({ ...t, open: open.find((w) => w.templateRef === t.name) }));
+  });
   const PHASES: Record<string, string> = { Ready: 'Running', Pending: 'Waiting', PullingImage: 'Downloading', Starting: 'Starting', Stopping: 'Stopping', Stopped: 'Stopped', Failed: 'Failed' };
 
   // --- Without an answer ----------------------------------------------------------------------------------
@@ -204,6 +221,24 @@
     {/if}
   {:else if look === 'summary'}
     <div class="se-sum"><p class="w-big">{open.length}<small>{open.length === 1 ? 'workspace' : 'workspaces'} running</small></p><p>{open.map((w) => w.displayName).join(', ') || 'Nothing is running.'}</p></div>
+  {:else if isStart}
+    <div class="se-spaces">
+      {#each offered as t (t.name)}
+        <SessionRow
+          title={t.spec.displayName}
+          icon={matchBrandIcon({ name: t.spec.displayName, slug: t.name })}
+          fallbackIcon={t.spec.category.toLowerCase() === 'gaming' ? 'gamepad' : 'window'}
+          meta={t.open ? (PHASES[t.open.phase] ?? t.open.phase) : ''}
+          busy={t.open !== undefined && ['Pending', 'PullingImage', 'Starting', 'Stopping'].includes(t.open.phase)}
+          bad={t.open?.phase === 'Failed'}
+          action={t.open ? 'Open' : 'Start'}
+          href={new URL(t.open ? t.open.streamUrl || `/workspace/${encodeURIComponent(t.open.name)}` : `/?start=${encodeURIComponent(t.name)}`, app.launchUrl).href}
+          external={Boolean(target)}
+        />
+      {:else}
+        <State text="There is nothing here you may start." action="Open {app.name}" href={app.launchUrl} {target} />
+      {/each}
+    </div>
   {:else if !shownSpaces.length}
     <State text="Nothing is running." action="Open {app.name}" href={app.launchUrl} {target} />
   {:else}

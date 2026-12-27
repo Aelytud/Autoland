@@ -217,6 +217,8 @@
   <Switch label="Only servers that are running" checked={flag(config, 'onlyRunning')} onchange={(v) => set({ onlyRunning: v })} />
 {:else if kind === 'keto' && look === 'list'}
   <Switch label="Show stopped workspaces too" checked={flag(config, 'stopped')} onchange={(v) => set({ stopped: v })} />
+{:else if kind === 'keto' && look === 'start'}
+  <Select label="Offer" options={[{ value: 'all', label: 'Everything' }, { value: 'games', label: 'Only games' }, { value: 'tools', label: 'Everything but games' }]} value={str(config, 'offer', 'all')} onchange={(v) => set({ offer: v })} />
 {:else if kind === 'greeting'}
   <Input label="Own greeting" optional maxlength={80} placeholder={'{greeting}, {name}'} hint={'{greeting} is the time of day, {name} is your name.'} value={str(config, 'text')} oninput={(e) => set({ text: e.currentTarget.value })} />
   <Switch label="Show the date" checked={flag(config, 'date', true)} onchange={(v) => set({ date: v })} />

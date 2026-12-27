@@ -16,6 +16,7 @@ const APPS: [slug: string, name: string, url: string, group: string, extra?: Rec
   ['home-assistant', 'Home Assistant', 'https://ha.example.com', 'home'],
   ['halcyon', 'Halcyon', 'https://games.example.com', 'together'],
   ['keto', 'Keto', 'https://keto.example.com', 'together'],
+  ['cloud-gaming', 'Cloud gaming', 'https://keto.example.com/?q=gaming', 'together'],
   ['acheron', 'Acheron', 'https://stream.example.com', 'media'],
   ['seafile', 'Seafile', 'https://drive.example.com', 'files', { description: 'Documents', badge: null }],
   ['aiostreams', 'AIOStreams', 'https://aio.example.com', 'Applications'],

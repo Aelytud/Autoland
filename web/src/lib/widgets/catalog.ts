@@ -61,7 +61,7 @@ export const WIDGETS: WidgetType[] = [
   type('halcyon', SERVICES, 'Game servers', 'Which servers are running and how to join.', [style('list', 'List', 3, 2, 4, 4), style('summary', 'Summary', 2, 2, 3, 2)]),
   type('homemanager', SERVICES, 'Power at home', 'What the house uses, produces and stores.', [style('now', 'Right now', 2, 2, 4, 3), style('today', 'Today', 3, 3, 5, 4), style('flow', 'Flow', 5, 4, 6, 5)]),
   type('acheron', SERVICES, 'Continue watching', 'Films and episodes you started.', [style('posters', 'Posters', 3, 3, 6, 4), style('list', 'List', 3, 2, 4, 3)]),
-  type('keto', SERVICES, 'Workspaces', 'Desktops and browsers that are running.', [style('list', 'List', 3, 2, 4, 3), style('summary', 'Summary', 2, 2, 3, 2)]),
+  type('keto', SERVICES, 'Workspaces', 'Desktops, browsers and games, to open or to start.', [style('list', 'List', 3, 2, 4, 3), style('start', 'Start', 3, 2, 4, 4), style('summary', 'Summary', 2, 2, 3, 2)]),
   type('note', YOURS, 'Note', 'A piece of paper to write on.', [style('normal', 'Normal text', 2, 2, 4, 3), style('large', 'Large text', 2, 2, 4, 3), style('mono', 'Typewriter', 2, 2, 4, 3)]),
   type('todo', YOURS, 'To-do list', 'Things to tick off.', [style('list', 'List', 2, 2, 4, 4)]),
   type('picture', YOURS, 'Picture', 'A photo of your own.', [style('cover', 'Fill the frame', 1, 1, 4, 4), style('contain', 'Show all of it', 1, 1, 4, 4)], false),
