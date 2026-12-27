@@ -574,18 +574,14 @@ pub async fn get_guides(
     } else {
         state.guides.visible_for(&principal, false).await
     };
-    let mut group_names = std::collections::BTreeSet::new();
-    for g in &principal.groups {
-        group_names.insert(g.clone());
-    }
-    if let Ok(rbac_groups) = state.rbac.list_groups().await {
-        for g in rbac_groups {
-            group_names.insert(g.name);
+    let mut group_names: std::collections::BTreeSet<_> = principal.groups.iter().cloned().collect();
+    // The names of all other groups are only for those who assign guides to them.
+    if GuideStore::can_manage(&principal) {
+        if let Ok(rbac_groups) = state.rbac.list_groups().await {
+            group_names.extend(rbac_groups.into_iter().map(|g| g.name));
         }
-    }
-    for entry in state.guides.list_all().await {
-        for g in entry.groups {
-            group_names.insert(g);
+        for entry in state.guides.list_all().await {
+            group_names.extend(entry.groups);
         }
     }
     Ok(Json(GuidesResponse {
