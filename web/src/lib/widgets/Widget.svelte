@@ -29,7 +29,7 @@
   import State from './State.svelte';
   import Timer from './Timer.svelte';
   import Weather from './Weather.svelte';
-  import { appFor, flag, str, styleOf, typeOf } from './catalog.js';
+  import { appFor, appNameOf, flag, str, styleOf, typeOf } from './catalog.js';
 
   interface Props {
     widget: Widget;
@@ -40,10 +40,13 @@
      * widgets. `preview` shows the real thing, and examples where nothing is chosen yet.
      */
     mode?: 'page' | 'example' | 'preview';
+    /** Whether the person may see what it shows. */
+    isOpen?: boolean;
     onsetup?: () => void;
+    onremove?: () => void;
     onconfig?: (config: Record<string, unknown>) => void;
   }
-  let { widget, world, surface, mode = 'page', onsetup, onconfig }: Props = $props();
+  let { widget, world, surface, mode = 'page', isOpen = true, onsetup, onremove, onconfig }: Props = $props();
 
   const type = $derived(typeOf(widget.kind));
   const config = $derived(widget.config);
@@ -63,7 +66,9 @@
     <div class="w-title" role={mode === 'page' ? 'heading' : undefined} aria-level={mode === 'page' ? 3 : undefined}>{#if app && mode === 'page'}<a href={app.launchUrl} target={world.target} rel={world.target ? 'noopener noreferrer' : undefined} onclick={() => world.onlaunch(app.id)}>{title}</a>{:else}{title}{/if}</div>
   {/if}
   <div class="w-body">
-    {#if widget.kind === 'clock'}
+    {#if !isOpen}
+      <State text="{appNameOf(widget.kind) ?? 'This'} is no longer available to you." action={onremove ? 'Remove' : undefined} onclick={onremove} />
+    {:else if widget.kind === 'clock'}
       <Clock {config} {look} hour12={world.hour12} {sample} {onsetup} />
     {:else if widget.kind === 'timer'}
       <Timer {config} {look} {title} name={widget.title} {onconfig} />
@@ -84,7 +89,7 @@
     {:else if (widget.kind === 'halcyon' || widget.kind === 'homemanager' || widget.kind === 'acheron' || widget.kind === 'keto') && app}
       <Service {app} kind={widget.kind} {config} {look} isUp={world.health[app.id]?.state === 'up' || !world.health[app.id]} target={world.target} sample={mode === 'example'} />
     {:else}
-      <State text="This widget is not available to you." />
+      <State text="This is no longer available to you." />
     {/if}
   </div>
 </section>

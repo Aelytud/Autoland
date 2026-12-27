@@ -90,11 +90,11 @@
       </span>
     </a>
   {:else}
-    <State text={config.app ? 'This app is no longer open to you.' : 'No app chosen yet.'} action="Choose an app" onclick={onsetup} />
+    <State text={config.app ? 'This app is no longer available to you.' : 'No app chosen yet.'} action="Choose an app" onclick={onsetup} />
   {/if}
 {:else if kind === 'apps'}
   {#if !chosen.length}
-    {#if source === 'favorites'}<State text="Star an app to see it here." />{:else if source === 'recent'}<State text="Apps you open show up here." />{:else}<State text="No app chosen yet." action="Choose apps" onclick={onsetup} />{/if}
+    {#if source === 'favorites'}<State text="Star an app to see it here." />{:else if source === 'recent'}<State text="Apps you open show up here." />{:else}<State text={list<string>(config, 'apps').length ? 'These apps are no longer available to you.' : 'No app chosen yet.'} action="Choose apps" onclick={onsetup} />{/if}
   {:else if look === 'list'}
     <ul class="w-list is-tight">
       {#each chosen as a (a.id)}

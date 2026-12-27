@@ -82,6 +82,9 @@ export const limitsOf = (w: Widget): { minW: number; minH: number } => ({ minW: 
 const NEEDS_APP: readonly WidgetKind[] = ['halcyon', 'homemanager', 'acheron', 'keto'];
 export const appFor = (kind: string, apps: PortalApp[]): PortalApp | undefined => ((NEEDS_APP as readonly string[]).includes(kind) ? apps.find((a) => a.slug === kind || a.name.toLowerCase() === kind) : undefined);
 
+/** The app a widget reads, by the name people know. */
+export const appNameOf = (kind: string): string | null => ((NEEDS_APP as readonly string[]).includes(kind) ? kind[0]!.toUpperCase() + kind.slice(1) : null);
+
 /** What this person can add: nothing for an app they may not open, nor what only admins see. */
 export function usableTypes(apps: PortalApp[], available: readonly string[], isAdmin: boolean): WidgetType[] {
   return WIDGETS.filter((w) => {

@@ -9,7 +9,7 @@
   import { change, duplicateWidget, forgetSteps, history, home, newId, redo, setContent, undo } from '$lib/state/home.svelte.js';
   import Shown, { type WidgetWorld } from './Widget.svelte';
   import WidgetForm from './WidgetForm.svelte';
-  import { limitsOf, styleOf, typeOf, usableTypes, type WidgetType } from './catalog.js';
+  import { appNameOf, limitsOf, styleOf, typeOf, usableTypes, type WidgetType } from './catalog.js';
 
   interface Props {
     world: WidgetWorld;
@@ -26,7 +26,9 @@
   let { world, available, isAdmin, editing = $bindable(), sections, section, onsection }: Props = $props();
 
   const types = $derived(usableTypes(world.apps, available, isAdmin));
-  const canShow = (w: Widget) => types.some((t) => t.kind === w.kind);
+  const isOpen = (w: Widget) => types.some((t) => t.kind === w.kind);
+  /** One whose app was taken away stays and says so; what the server has no data for is left out. */
+  const canShow = (w: Widget) => isOpen(w) || w.kind === 'cluster' || appNameOf(w.kind) !== null;
   interface Tile extends Place {
     id: string;
     w: number;
@@ -116,7 +118,7 @@
   }
   function setUp(w: Widget): void {
     const type = typeOf(w.kind);
-    if (!type) return;
+    if (!type || !isOpen(w)) return;
     editingId = w.id;
     title = w.title;
     config = $state.snapshot(w.config);
@@ -184,6 +186,7 @@
 
   // --- Menu and keys -----------------------------------------------------------------------------
   function double(id: string): void {
+    if (!home.widgets.some((w) => w.id === id && isOpen(w))) return;
     if (isFull) return void add();
     const copy = duplicateWidget(id);
     if (copy) void reveal(copy.id);
@@ -206,6 +209,11 @@
     arrange(isStacked() ? tiles.filter((x) => x.id !== t.id) : settle(standing().filter((x) => x.id !== t.id), ''));
   }
 
+  function removeWidget(id: string): void {
+    const t = tiles.find((x) => x.widget?.id === id);
+    if (t) drop(t);
+  }
+
   /** The right-click menu of a tile; the page opens it. */
   export function menuFor(target: HTMLElement): MenuItem[] | null {
     const cell = target.closest<HTMLElement>('.u-dgrid-cell');
@@ -213,8 +221,8 @@
     if (!t) return null;
     const { widget: w, section: s } = t;
     const editAll: MenuItem = { label: 'Arrange the page', onSelect: () => (editing = true) };
-    const head: MenuItem[] = [{ heading: nameOfTile(t) }, { label: 'Set up', onSelect: () => (w ? setUp(w) : onsection(s!.id)) }];
-    if (w) head.push({ label: 'Duplicate', shortcut: editing ? 'D' : undefined, onSelect: () => double(w.id) });
+    const head: MenuItem[] = [{ heading: nameOfTile(t) }, ...(w && !isOpen(w) ? [] : [{ label: 'Set up', onSelect: () => (w ? setUp(w) : onsection(s!.id)) }])];
+    if (w && isOpen(w)) head.push({ label: 'Duplicate', shortcut: editing ? 'D' : undefined, onSelect: () => double(w.id) });
     const remove: MenuItem = { label: s ? 'Hide' : 'Remove', danger: !s, onSelect: () => drop(t) };
     if (!editing) return [...head, { separator: true }, editAll, { separator: true }, remove];
     const isColumn = isStacked();
@@ -269,7 +277,7 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 {#snippet widget(w: Widget, mode: 'page' | 'example' | 'preview')}
-  <Shown widget={w} {world} surface={home.surface} {mode} onsetup={mode === 'page' ? () => setUp(w) : undefined} onconfig={mode === 'page' ? (c) => setContent(w.id, c) : undefined} />
+  <Shown widget={w} {world} surface={home.surface} {mode} isOpen={isOpen(w)} onsetup={mode === 'page' ? () => setUp(w) : undefined} onremove={mode === 'page' ? () => removeWidget(w.id) : undefined} onconfig={mode === 'page' ? (c) => setContent(w.id, c) : undefined} />
 {/snippet}
 
 {#if editing}
@@ -284,7 +292,7 @@
 {/if}
 {#if tiles.length}
   <div bind:this={root} class:is-editing={editing}>
-    <DashboardGrid items={tiles} free gravity={!home.keepsGaps} columns={COLUMNS} {editing} rowHeight={rows.rowHeight} gap={rows.gap} name={nameOfTile} onchange={arrange} onremove={removed} onedit={(t) => (t.widget ? setUp(t.widget) : onsection(t.section!.id))} onduplicate={(t) => t.widget && double(t.id)} copyable={(t) => t.widget !== undefined}>
+    <DashboardGrid items={tiles} free gravity={!home.keepsGaps} columns={COLUMNS} {editing} rowHeight={rows.rowHeight} gap={rows.gap} name={nameOfTile} onchange={arrange} onremove={removed} onedit={(t) => (t.widget ? setUp(t.widget) : onsection(t.section!.id))} onduplicate={(t) => t.widget && double(t.id)} copyable={(t) => t.widget !== undefined && isOpen(t.widget)}>
       {#snippet item(t)}
         {#if t.section}<div class="bo-section">{@render section(t.section)}</div>{:else if t.widget}{@render widget(t.widget, 'page')}{/if}
       {/snippet}
